@@ -92,7 +92,7 @@ const BUILDINGS = [
 export function seed(reset = false) {
   if (reset) {
     db.pragma('foreign_keys = OFF')
-    for (const t of ['messages', 'mpesa_requests', 'payments', 'bill_items', 'bills', 'photos', 'leases', 'tenants', 'tenant_groups', 'units', 'buildings', 'landlords']) db.exec(`DELETE FROM ${t}`)
+    for (const t of ['messages', 'mpesa_requests', 'payments', 'bill_items', 'bills', 'photos', 'leases', 'tenants', 'tenant_groups', 'type_prices', 'units', 'buildings', 'landlords']) db.exec(`DELETE FROM ${t}`)
     db.exec("DELETE FROM sqlite_sequence")
     db.pragma('foreign_keys = ON')
   }
@@ -118,6 +118,10 @@ export function seed(reset = false) {
       const id = Number(db.prepare('INSERT INTO units (building_id, label, floor, position, type, size_sqm, water_mode, water_flat, elec_mode, elec_flat) VALUES (?,?,?,?,?,?,?,?,?,?)')
         .run(buildingId, s.label, s.floor, pos, s.type, s.size, s.water, s.water === 'flat' ? 400 : 0, s.elec, s.elec === 'token' ? 1000 : s.elec === 'flat' ? 1500 : 0).lastInsertRowid)
       unitIds.set(s.label, id)
+    }
+    // standard price per type: the first unit of each type sets it
+    for (const s of new Map([...B.specs].reverse().map((x) => [x.type, x])).values()) {
+      db.prepare('INSERT INTO type_prices (building_id, type, rent) VALUES (?,?,?)').run(buildingId, s.type, s.rent)
     }
 
     for (const s of B.specs) {

@@ -92,8 +92,8 @@ export function UnitPanel({ unitId, onClose }: { unitId: number; onClose: () => 
     <aside className="panel" aria-label="Unit details">
       <header className="panel-head" style={{ ['--c' as any]: color }}>
         <div>
-          <h2>Unit {d?.unit.label ?? '…'}</h2>
-          {d && <p>{floorName(d.unit.floor)} · {d.unit.type}{d.unit.size_sqm ? ` · ${d.unit.size_sqm} m²` : ''}</p>}
+          <h2>Unit {d?.unit.label ?? '…'}{d && <button className="link rename" onClick={() => setModal('edit-unit')}>Rename</button>}</h2>
+          {d && <p>{floorName(d.unit.floor)} · {d.unit.type}{d.unit.size_sqm ? ` · ${d.unit.size_sqm} m²` : ''}{d.list_price !== null ? ` · ${money(d.list_price, cur)}/month` : ''}</p>}
         </div>
         <div className="head-right">
           {d && <Chip color={color}>{STATUS_LABEL[d.summary.status]}</Chip>}
@@ -165,7 +165,7 @@ export function UnitPanel({ unitId, onClose }: { unitId: number; onClose: () => 
       )}
       {d && modal === 'bill' && <IssueBillModal unitId={d.unit.id} unitLabel={d.unit.label} onClose={() => setModal(null)} />}
       {d && modal === 'payment' && <PaymentModal unitId={d.unit.id} unitLabel={d.unit.label} bills={d.bills} defaultBillId={payBill} tenantPhone={d.tenant?.phone ?? null} daraja={!!building?.config.daraja} onClose={() => setModal(null)} />}
-      {d && modal === 'assign' && <AssignTenantModal unit={d.unit} onClose={() => setModal(null)} />}
+      {d && modal === 'assign' && <AssignTenantModal unit={d.unit} listPrice={d.list_price} onClose={() => setModal(null)} />}
       {d && modal === 'moveout' && <MoveOutModal d={d} onClose={() => setModal(null)} />}
       {d && modal === 'edit-tenancy' && <EditTenancyModal d={d} onClose={() => setModal(null)} />}
       {d && modal === 'edit-unit' && <EditUnitModal d={d} onClose={() => setModal(null)} />}

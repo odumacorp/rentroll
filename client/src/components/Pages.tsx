@@ -5,6 +5,7 @@ import type { Bill, BuildingResponse, Building } from '../types'
 import { BILL_LABEL, fmtDate, money, periodLabel, thisMonth } from '../util'
 import { GenerateBillsModal, PaymentModal } from './BillForms'
 import { MessageLogModal, NotifyModal } from './Notify'
+import { PricingEditor } from './PricingEditor'
 import { Chip, ErrorBox, Field, Spinner, useToast } from './ui'
 
 const BILL_COLOR = { paid: '#16a34a', partial: '#f59e0b', unpaid: '#eab308', overdue: '#dc2626' } as const
@@ -172,6 +173,11 @@ export function SettingsPage({ onLogout, onPropertyDeleted }: { onLogout: () => 
       <section className="card">
         <div className="card-title"><h3>Building layout</h3>{!editLayout && <button className="link" onClick={() => setEditLayout(true)}>Edit floors & units</button>}</div>
         {editLayout ? <LayoutEditor onDone={() => setEditLayout(false)} /> : <p className="muted">{new Set(q.data.units.map((u) => u.floor)).size} floors · {q.data.units.length} units. Set how many floors and units there are and how each unit is labelled.</p>}
+      </section>
+
+      <section className="card">
+        <h3>Units & prices</h3>
+        <PricingEditor key={q.data.building.id} data={q.data} />
       </section>
 
       <section className="card">

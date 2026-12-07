@@ -2,11 +2,13 @@ import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import type { BuildingResponse, Side } from '../types'
-import { type BlueprintOptions, type Loaded, analyseBlueprint, loadBlueprint, sampleBlueprintCanvas } from '../blueprint'
+import { type BlueprintOptions, type Loaded, analyseBlueprint, blankPlan, loadBlueprint, sampleBlueprintCanvas } from '../blueprint'
 import { type Design, type Palette, PRESETS, SIDES, SIDE_NAME } from '../design'
 import { floorName } from '../util'
 import { Building3D, webglAvailable } from './Building3D'
 import { ErrorBox, Field, Modal, useToast } from './ui'
+import { PlanEditor } from './PlanEditor'
+import { UnitTypeSelect } from './UnitTypeSelect'
 
 const PALETTES: [Palette, string, string][] = [['brick', 'Brick & white', '#a9482f'], ['white', 'All white', '#f2f0eb'], ['sand', 'Sandstone', '#d8c19c'], ['slate', 'Slate grey', '#59636f']]
 
@@ -34,6 +36,8 @@ function BlueprintEditor({ draft, setDraft }: { draft: Design; setDraft: (d: Des
   const [opts, setOpts] = useState<BlueprintOptions>({ threshold: null, invert: false, close: 3 })
   const [sel, setSel] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
+  const [drawn, setDrawn] = useState(false) // walls changed by hand since the last trace
+  const [plan, setPlan] = useState(0) // bumps for a new plan, so the editor drops its undo history
   const bp = draft.blueprint
   const perFloor = Math.max(0, ...Object.values((q.data?.units ?? []).reduce<Record<number, number>>((a, u) => ({ ...a, [u.floor]: (a[u.floor] ?? 0) + 1 }), {})))
 
@@ -44,7 +48,7 @@ function BlueprintEditor({ draft, setDraft }: { draft: Design; setDraft: (d: Des
   }
   const take = async (src: File | HTMLCanvasElement) => {
     setBusy(true)
-    try { loaded.current = await loadBlueprint(src); edited.current = false; setSel(null); run(opts) } catch { toast('Could not read that image. Use a PNG or JPG.', 'err') } finally { setBusy(false) }
+    try { loaded.current = await loadBlueprint(src); edited.current = false; setDrawn(false); setPlan((n) => n + 1); setSel(null); run(opts) } catch { toast('Could not read that image. Use a PNG or JPG.', 'err') } finally { setBusy(false) }
   }
   const change = (p: Partial<BlueprintOptions>) => { const o = { ...opts, ...p }; setOpts(o); run(o) }
   const setSlot = (id: number, slot: number) => {
@@ -53,28 +57,25 @@ function BlueprintEditor({ draft, setDraft }: { draft: Design; setDraft: (d: Des
     setDraft({ ...draft, blueprint: { ...bp, rooms: bp.rooms.map((r) => (r.id === id ? { ...r, slot } : r)) } })
   }
   const room = bp?.rooms.find((r) => r.id === sel)
-  const slots = Math.max(perFloor, bp?.rooms.length ?? 0)
-  const hue = (slot: number) => (slot < 0 ? '#e5e7eb' : `hsl(${(slot * 47) % 360} 65% 78%)`)
+  const slots = Math.max(perFloor, bp?.rooms.length ?? 0, ...(bp?.rooms.map((r) => r.slot + 1) ?? []))
+  const startBlank = () => {
+    if (bp?.walls.length && !confirm('Replace the current plan with an empty one?')) return
+    loaded.current = null; edited.current = false; setDrawn(false); setPlan((n) => n + 1); setSel(null)
+    setDraft({ ...draft, blueprint: blankPlan() })
+  }
+  const retrace = () => { setDrawn(false); setPlan((n) => n + 1); setSel(null); edited.current = false; run(opts) }
 
   return (
     <div className="bp-editor">
-      <p className="muted small">Upload a floor-plan image (PNG/JPG, dark walls on a light background work best). The app traces the walls, builds them in 3D and turns each enclosed room into a unit. The same plan is repeated on every floor.</p>
+      <p className="muted small">Upload a floor-plan image (PNG/JPG, dark walls on a light background work best). The app traces the walls, builds them in 3D and turns each enclosed room into a unit. You can also draw the walls yourself, or fix the traced ones. The same plan is repeated on every floor.</p>
       <div className="row">
         <label className="btn">{busy ? 'Reading…' : 'Upload blueprint'}<input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) take(f); e.target.value = '' }} /></label>
         <button className="btn ghost" type="button" onClick={() => take(sampleBlueprintCanvas())}>Try a sample plan</button>
+        <button className="btn ghost" type="button" onClick={startBlank}>Draw it myself</button>
       </div>
       {bp && (
         <>
-          <div className="bp-stage">
-            <svg viewBox={`0 0 ${bp.w} ${bp.h}`} shapeRendering="crispEdges" role="img" aria-label="Detected walls and rooms">
-              <rect width={bp.w} height={bp.h} fill="#fff" />
-              {bp.rooms.map((r) => r.rects.map((x, i) => (
-                <rect key={`${r.id}-${i}`} x={x[0]} y={x[1]} width={x[2]} height={x[3]} fill={hue(r.slot)} stroke={r.id === sel ? '#0ea5e9' : 'none'} strokeWidth={r.id === sel ? 1.2 : 0} onClick={() => setSel(r.id)} style={{ cursor: 'pointer' }} />
-              )))}
-              {bp.walls.map((x, i) => <rect key={i} x={x[0]} y={x[1]} width={x[2]} height={x[3]} fill="#1f2937" pointerEvents="none" />)}
-              {bp.rooms.map((r) => <text key={`t${r.id}`} x={r.cx} y={r.cy} fontSize={bp.h / 16} textAnchor="middle" dominantBaseline="middle" fill="#0f172a" fontWeight="700" pointerEvents="none">{r.slot < 0 ? '–' : r.slot + 1}</text>)}
-            </svg>
-          </div>
+          <PlanEditor key={plan} bp={bp} selected={sel} onSelect={setSel} onWalls={(next) => { edited.current = true; setDrawn(true); setSel(null); setDraft({ ...draft, blueprint: next }) }} />
           <p className="small"><b>{bp.rooms.filter((r) => r.slot >= 0).length}</b> unit rooms found{bp.rooms.some((r) => r.slot < 0) ? `, ${bp.rooms.filter((r) => r.slot < 0).length} common area` : ''}. Floors have up to <b>{perFloor}</b> units; room number N is used for the Nth unit on each floor.</p>
           {room ? (
             <Field label={`Selected room → unit slot`}>
@@ -84,14 +85,14 @@ function BlueprintEditor({ draft, setDraft }: { draft: Design; setDraft: (d: Des
               </select>
             </Field>
           ) : <p className="muted small">Tap a room on the plan to change which unit it is.</p>}
-          {loaded.current ? (
+          {drawn && loaded.current ? <button type="button" className="link" onClick={retrace}>Discard my wall edits and trace the image again</button> : loaded.current ? (
             <div className="grid2">
               <Field label={`Wall darkness cut-off ${opts.threshold ?? 'auto'}`}><input type="range" min={20} max={235} value={opts.threshold ?? loaded.current.autoThreshold} onChange={(e) => change({ threshold: Number(e.target.value) })} /></Field>
               <Field label={`Close door gaps: ${opts.close}`}><input type="range" min={0} max={8} value={opts.close} onChange={(e) => change({ close: Number(e.target.value) })} /></Field>
               <label className="check"><input type="checkbox" checked={opts.invert} onChange={(e) => change({ invert: e.target.checked })} /> Light lines on dark background</label>
             </div>
-          ) : <p className="muted small">Re-upload the image to adjust detection settings.</p>}
-          {bp.rooms.length === 0 && <div className="warn">No closed rooms found. Raise “close door gaps”, or adjust the darkness cut-off.</div>}
+          ) : null}
+          {bp.rooms.length === 0 && <div className="warn">No closed rooms yet. Draw walls that meet to enclose a space, or adjust the tracing settings.</div>}
         </>
       )}
     </div>
@@ -110,7 +111,7 @@ function AddUnits() {
   const [wing, setWing] = useState<'' | Side>('')
   const fl = floor ?? (kind === 'shop' ? 0 : top)
   const add = useMutation({
-    mutationFn: () => api<{ created: string[] }>('/units', { body: { kind, count: Math.max(1, Math.min(30, Number(count) || 1)), floor: fl, type: kind === 'shop' ? 'Shop' : type, wing: wing || null } }),
+    mutationFn: () => api<{ created: string[] }>('/units', { body: { kind, count: Math.max(1, Math.min(30, Number(count) || 1)), floor: fl, type: kind === 'shop' ? 'Shop' : type.trim() || '1BR', wing: wing || null } }),
     onSuccess: (r) => { qc.invalidateQueries(); toast(`Added ${r.created.join(', ')}`) },
   })
   return (
@@ -128,7 +129,7 @@ function AddUnits() {
             {!floors.includes(0) && <option value={0}>Ground floor (new)</option>}
           </select>
         </Field>
-        {kind === 'apartment' && <Field label="Type"><select value={type} onChange={(e) => setType(e.target.value)}><option>Bedsitter</option><option>1BR</option><option>2BR</option><option>3BR</option></select></Field>}
+        {kind === 'apartment' && <Field label="Type"><UnitTypeSelect value={type} onChange={setType} /></Field>}
         <Field label="Wing" hint="For multi-side styles"><select value={wing} onChange={(e) => setWing(e.target.value as any)}><option value="">Automatic</option>{SIDES.map((s) => <option key={s} value={s}>{SIDE_NAME[s]}</option>)}</select></Field>
       </div>
       <button className="btn" disabled={add.isPending} onClick={() => add.mutate()}>{add.isPending ? 'Adding…' : `+ Add ${kind === 'shop' ? 'shop' : 'apartment'}${Number(count) > 1 ? 's' : ''}`}</button>

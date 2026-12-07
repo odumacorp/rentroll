@@ -306,6 +306,35 @@ describe('plot design, layout and adding units', () => {
   })
 })
 
+describe('unit names and prices', () => {
+  const body = (u: any, extra: any = {}) => ({ label: u.label, type: u.type, water_mode: 'none', water_flat: 0, elec_mode: 'none', elec_flat: 0, ...extra })
+  const put = (b: unknown, token = A) => api.call('PUT', '/building/pricing', b, { token })
+  test('standard price by type, own price wins, clearing falls back', async () => {
+    ok(await put({ type_prices: [{ type: '1BR', rent: 17000 }] }))
+    let u = await unitByLabel('A4')
+    assert.equal(u.list_price, 17000)
+    ok(await api.call('PUT', `/units/${u.id}`, body(u, { price: 18500 }), { token: A }))
+    assert.equal((await unitByLabel('A4')).list_price, 18500)
+    ok(await api.call('PUT', `/units/${u.id}`, body(u), { token: A }))
+    assert.equal((await unitByLabel('A4')).price, 18500, 'omitting price keeps it')
+    ok(await api.call('PUT', `/units/${u.id}`, body(u, { price: null }), { token: A }))
+    u = await unitByLabel('A4')
+    assert.equal(u.price, null); assert.equal(u.list_price, 17000)
+    assert.equal((await put({ type_prices: [{ type: '1BR', rent: -5 }] })).status, 400)
+  })
+  test('rename: duplicates refused, swaps allowed, other landlords blocked', async () => {
+    const a1 = await unitByLabel('A1'), a2 = await unitByLabel('A2')
+    const clash = await api.call('PUT', `/units/${a1.id}`, body(a1, { label: 'a2' }), { token: A })
+    assert.equal(clash.status, 409); assert.match(clash.body.error, /already called/)
+    const row = (u: any, label: string) => ({ id: u.id, label, type: u.type, price: null })
+    assert.equal((await put({ units: [row(a1, 'A2')] })).status, 409)
+    ok(await put({ units: [row(a1, 'A2'), row(a2, 'A1')] }))
+    assert.equal((await unitByLabel('A2')).id, a1.id)
+    ok(await put({ units: [row(a1, 'A1'), row(a2, 'A2')] }))
+    assert.equal((await put({ units: [row(a1, 'HACK')] }, B)).status, 404)
+  })
+})
+
 describe('photos', () => {
   const png = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'))
   test('upload, cover, delete; non-images rejected; other landlords blocked', async () => {

@@ -2,7 +2,7 @@ import type { Side, UnitSummaryRow } from './types'
 
 export type Rect = [number, number, number, number]
 export interface BlueprintRoom { id: number; rects: Rect[]; cx: number; cy: number; area: number; slot: number }
-export interface BlueprintData { w: number; h: number; walls: Rect[]; rooms: BlueprintRoom[] }
+export interface BlueprintData { w: number; h: number; walls: Rect[]; rooms: BlueprintRoom[]; close?: number }
 export type Palette = 'brick' | 'white' | 'sand' | 'slate'
 
 export interface Design {

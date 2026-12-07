@@ -19,7 +19,7 @@ export function FloorPlan2D({ units, selectedId, onSelect }: { units: UnitSummar
               >
                 <b>{u.label}</b>
                 <span className="tile-sub">{u.tenant_name ?? 'Vacant'}</span>
-                <span className="tile-meta">{u.balance > 0 ? `KES ${shortMoney(u.balance)}` : u.type}</span>
+                <span className="tile-meta">{u.balance > 0 ? `KES ${shortMoney(u.balance)}` : u.status === 'vacant' && u.list_price !== null ? `${u.type} · ${shortMoney(u.list_price)}` : u.type}</span>
               </button>
             ))}
           </div>

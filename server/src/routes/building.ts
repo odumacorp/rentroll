@@ -14,14 +14,25 @@ export const buildingRouter = Router()
 
 const photoUrl = (f: string | null | undefined) => (f ? `/uploads/${f}` : null)
 
+const typePrices = (buildingId: number) => db.prepare('SELECT type, rent FROM type_prices WHERE building_id = ? ORDER BY type').all(buildingId) as { type: string; rent: number }[]
+/** A unit's own price wins; otherwise the standard price for its type. */
+const listPrice = (u: any, prices: { type: string; rent: number }[]) => u.price ?? prices.find((p) => p.type.toLowerCase() === u.type.toLowerCase())?.rent ?? null
+
+function assertLabelFree(buildingId: number, label: string, unitId: number) {
+  if (db.prepare('SELECT 1 FROM units WHERE building_id = ? AND label = ? COLLATE NOCASE AND id <> ?').get(buildingId, label, unitId)) {
+    throw new HttpError(409, `Another unit is already called ${label}`)
+  }
+}
+
 function unitList(buildingId: number) {
+  const prices = typePrices(buildingId)
   const units = db.prepare('SELECT * FROM units WHERE building_id = ? ORDER BY floor, position').all(buildingId) as any[]
   return units.map((u) => {
     const lease = activeLease(u.id)
     const tenant = lease ? (db.prepare('SELECT name, phone FROM tenants WHERE id = ?').get(lease.tenant_id) as any) : null
     const cover = db.prepare('SELECT filename FROM photos WHERE unit_id = ? ORDER BY is_cover DESC, id LIMIT 1').get(u.id) as any
     const s = summariseUnit(u.id, !!lease)
-    return { ...u, ...s, tenant_name: tenant?.name ?? null, rent: lease?.monthly_rent ?? null, cover_url: photoUrl(cover?.filename) }
+    return { ...u, ...s, list_price: listPrice(u, prices), tenant_name: tenant?.name ?? null, rent: lease?.monthly_rent ?? null, cover_url: photoUrl(cover?.filename) }
   })
 }
 
@@ -30,6 +41,7 @@ buildingRouter.get('/building', wrap((req, res) => {
   res.json({
     building,
     units: unitList(req.auth.buildingId),
+    type_prices: typePrices(req.auth.buildingId),
     today: todayStr(),
     config: { daraja: darajaConfigured(), ...channelsAvailable() },
   })
@@ -95,23 +107,54 @@ function unitDetail(unitId: number, buildingId: number) {
   const bills = billsForUnit(unitId).map((b) => ({ ...b, items: billItems(b.id) }))
   const payments = db.prepare(`SELECT p.*, b.period FROM payments p LEFT JOIN bills b ON b.id = p.bill_id WHERE p.unit_id = ? ORDER BY p.paid_at DESC, p.id DESC`).all(unitId)
   const past = db.prepare(`SELECT l.*, t.name tenant_name FROM leases l JOIN tenants t ON t.id = l.tenant_id WHERE l.unit_id = ? AND l.active = 0 ORDER BY l.id DESC`).all(unitId)
-  return { unit, lease, tenant, summary, photos, bills, payments, past_leases: past, last_readings: lastReadings(unitId), rates: { water: building.water_rate, electricity: building.electricity_rate } }
+  const prices = typePrices(buildingId)
+  const standard_price = listPrice({ ...unit, price: null }, prices)
+  return { unit, standard_price, list_price: listPrice(unit, prices), lease, tenant, summary, photos, bills, payments, past_leases: past, last_readings: lastReadings(unitId), rates: { water: building.water_rate, electricity: building.electricity_rate } }
 }
 
 buildingRouter.get('/units/:id', wrap((req, res) => res.json(unitDetail(Number(req.params.id), req.auth.buildingId))))
 
 const unitBody = z.object({
   label: z.string().trim().min(1).max(12), type: z.string().min(1).max(30), size_sqm: z.number().min(0).nullish(), notes: z.string().nullish(),
-  wing: z.enum(['N', 'E', 'S', 'W']).nullish(),
+  wing: z.enum(['N', 'E', 'S', 'W']).nullish(), price: z.number().min(0).nullish(),
   water_mode: z.enum(['metered', 'flat', 'none']), water_flat: z.number().min(0),
   elec_mode: z.enum(['metered', 'flat', 'token', 'none']), elec_flat: z.number().min(0),
 })
 buildingRouter.put('/units/:id', wrap((req, res) => {
   const u = ownedUnit(Number(req.params.id), req.auth.buildingId)
   const b = unitBody.parse(req.body)
-  db.prepare('UPDATE units SET label=?, type=?, size_sqm=?, notes=?, wing=?, water_mode=?, water_flat=?, elec_mode=?, elec_flat=? WHERE id=?')
-    .run(b.label, b.type, b.size_sqm ?? null, b.notes ?? null, b.wing ?? null, b.water_mode, b.water_flat, b.elec_mode, b.elec_flat, u.id)
+  assertLabelFree(req.auth.buildingId, b.label, u.id)
+  const price = b.price === undefined ? u.price : b.price // omitted keeps it, null clears it
+  db.prepare('UPDATE units SET label=?, type=?, size_sqm=?, notes=?, wing=?, price=?, water_mode=?, water_flat=?, elec_mode=?, elec_flat=? WHERE id=?')
+    .run(b.label, b.type, b.size_sqm ?? null, b.notes ?? null, b.wing ?? null, price ?? null, b.water_mode, b.water_flat, b.elec_mode, b.elec_flat, u.id)
   res.json(unitDetail(u.id, req.auth.buildingId))
+}))
+
+// ---------- names & prices, edited together ----------
+
+buildingRouter.put('/building/pricing', wrap((req, res) => {
+  const body = z.object({
+    type_prices: z.array(z.object({ type: z.string().trim().min(1).max(30), rent: z.number().min(0).nullable() })).max(100).optional(),
+    units: z.array(z.object({ id: z.number().int(), label: z.string().trim().min(1).max(12), type: z.string().trim().min(1).max(30), price: z.number().min(0).nullable() })).max(300).optional(),
+  }).parse(req.body)
+  const bid = req.auth.buildingId
+  tx(() => {
+    for (const p of body.type_prices ?? []) {
+      db.prepare('DELETE FROM type_prices WHERE building_id = ? AND type = ?').run(bid, p.type)
+      if (p.rent !== null) db.prepare('INSERT INTO type_prices (building_id, type, rent) VALUES (?,?,?)').run(bid, p.type, p.rent)
+    }
+    const edits = new Map((body.units ?? []).map((u) => [u.id, u]))
+    if (!edits.size) return
+    const existing = db.prepare('SELECT id, label FROM units WHERE building_id = ?').all(bid) as { id: number; label: string }[]
+    for (const id of edits.keys()) if (!existing.some((u) => u.id === id)) throw new HttpError(404, 'Unit not found')
+    const names = existing.map((u) => (edits.get(u.id)?.label ?? u.label).toLowerCase())
+    const dupe = names.find((n, i) => names.indexOf(n) !== i)
+    if (dupe) throw new HttpError(409, `Two units would both be called ${dupe.toUpperCase()}`)
+    // park the labels first so units can swap names without tripping the unique constraint
+    for (const id of edits.keys()) db.prepare('UPDATE units SET label = ? WHERE id = ?').run(`~${id}`, id)
+    for (const u of edits.values()) db.prepare('UPDATE units SET label = ?, type = ?, price = ? WHERE id = ?').run(u.label, u.type, u.price, u.id)
+  })
+  res.json({ units: unitList(bid), type_prices: typePrices(bid) })
 }))
 
 // ---------- photos ----------
@@ -167,6 +210,7 @@ const designSchema = z.object({
   balconies: z.boolean(), roofFeatures: z.boolean(), wall: z.boolean(), garden: z.boolean(),
   gate: z.enum(['N', 'E', 'S', 'W']), extra: z.number().min(0).max(10),
   blueprint: z.object({
+    close: z.number().int().min(0).max(8).optional(),
     w: z.number().int().min(1).max(1000), h: z.number().int().min(1).max(1000),
     walls: z.array(rect).max(6000),
     rooms: z.array(z.object({ id: z.number().int(), rects: z.array(rect).max(400), cx: z.number(), cy: z.number(), area: z.number(), slot: z.number().int().min(-1).max(500) })).max(300),

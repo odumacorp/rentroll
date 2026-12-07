@@ -40,6 +40,7 @@ portfolioRouter.post('/buildings', wrap((req, res) => {
       req.auth.landlordId, b.name, b.location ?? null, b.address ?? null, b.currency.toUpperCase(),
       src?.landlord_display_name ?? null, src?.landlord_phone ?? null, src?.landlord_email ?? null, src?.payment_instructions ?? null,
       src?.due_day ?? 5, src?.water_rate ?? 0, src?.electricity_rate ?? 0, src?.mpesa_enabled ?? 1, src?.mpesa_shortcode ?? null, src?.mpesa_account_hint ?? 'unit').lastInsertRowid)
+    if (src) db.prepare('INSERT INTO type_prices (building_id, type, rent) SELECT ?, type, rent FROM type_prices WHERE building_id = ?').run(bid, src.id)
     const letters = 'ABCDEFGHJKLMNPQRTUVWXYZ'
     for (let f = 0; f < b.floors; f++) {
       for (let i = 0; i < b.per_floor; i++) {

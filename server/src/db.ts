@@ -195,6 +195,14 @@ if (!cols('tenants').includes('group_id')) db.exec('ALTER TABLE tenants ADD COLU
 if (!cols('messages').includes('tenant_id')) db.exec('ALTER TABLE messages ADD COLUMN tenant_id INTEGER')
 if (!cols('units').includes('wing')) db.exec('ALTER TABLE units ADD COLUMN wing TEXT')
 
+if (!cols('units').includes('price')) db.exec('ALTER TABLE units ADD COLUMN price REAL') // NULL = use the standard price for its type
+db.exec(`CREATE TABLE IF NOT EXISTS type_prices (
+  building_id INTEGER NOT NULL REFERENCES buildings(id) ON DELETE CASCADE,
+  type TEXT NOT NULL COLLATE NOCASE,
+  rent REAL NOT NULL,
+  PRIMARY KEY (building_id, type)
+)`)
+
 export function tx<T>(fn: () => T): T {
   return db.transaction(fn)()
 }

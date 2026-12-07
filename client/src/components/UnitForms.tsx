@@ -4,6 +4,7 @@ import { api } from '../api'
 import type { Lease, Tenant, TenantRow, UnitDetail, UnitRow } from '../types'
 import { addMonths, money, parseNum, todayStr } from '../util'
 import { ErrorBox, Field, Modal, useToast } from './ui'
+import { UnitTypeSelect } from './UnitTypeSelect'
 
 export function TenantFields({ v, set }: { v: { name: string; phone: string; email: string; national_id: string }; set: (p: Partial<typeof v>) => void }) {
   return (
@@ -20,7 +21,7 @@ export function TenantFields({ v, set }: { v: { name: string; phone: string; ema
 const blankTenant = { name: '', phone: '', email: '', national_id: '' }
 const fromTenant = (t: Tenant) => ({ name: t.name, phone: t.phone ?? '', email: t.email ?? '', national_id: t.national_id ?? '' })
 
-export function AssignTenantModal({ unit, onClose }: { unit: UnitRow; onClose: () => void }) {
+export function AssignTenantModal({ unit, listPrice, onClose }: { unit: UnitRow; listPrice: number | null; onClose: () => void }) {
   const qc = useQueryClient(), toast = useToast()
   const tenants = useQuery({ queryKey: ['tenants'], queryFn: () => api<TenantRow[]>('/tenants') })
   const free = (tenants.data ?? []).filter((t) => !t.unit_id)
@@ -29,7 +30,8 @@ export function AssignTenantModal({ unit, onClose }: { unit: UnitRow; onClose: (
   const [t, setT] = useState(blankTenant)
   const [start, setStart] = useState(todayStr())
   const [end, setEnd] = useState(addMonths(todayStr(), 12))
-  const [rent, setRent] = useState('')
+  const [rentEdit, setRent] = useState<string | null>(null)
+  const rent = rentEdit ?? String(listPrice ?? '')
   const [depositEdit, setDeposit] = useState<string | null>(null)
   const deposit = depositEdit ?? rent
   const save = useMutation({
@@ -53,7 +55,7 @@ export function AssignTenantModal({ unit, onClose }: { unit: UnitRow; onClose: (
       <div className="grid2">
         <Field label="Start date"><input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></Field>
         <Field label="End date"><input type="date" value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
-        <Field label="Monthly rent (KES)"><input inputMode="decimal" value={rent} onChange={(e) => setRent(e.target.value)} /></Field>
+        <Field label="Monthly rent (KES)" hint={listPrice === null ? undefined : `Unit price: ${money(listPrice)}`}><input inputMode="decimal" value={rent} onChange={(e) => setRent(e.target.value)} /></Field>
         <Field label="Deposit held (KES)" hint="Defaults to one month's rent"><input inputMode="decimal" value={deposit} onChange={(e) => setDeposit(e.target.value)} /></Field>
       </div>
       <ErrorBox error={save.error} />
@@ -128,21 +130,23 @@ export function MoveOutModal({ d, onClose }: { d: UnitDetail; onClose: () => voi
 export function EditUnitModal({ d, onClose }: { d: UnitDetail; onClose: () => void }) {
   const qc = useQueryClient(), toast = useToast()
   const u = d.unit
-  const [f, setF] = useState({ label: u.label, type: u.type, size: u.size_sqm == null ? '' : String(u.size_sqm), notes: u.notes ?? '', wing: (u.wing ?? '') as '' | 'N' | 'E' | 'S' | 'W', water_mode: u.water_mode, water_flat: String(u.water_flat || ''), elec_mode: u.elec_mode, elec_flat: String(u.elec_flat || '') })
+  const [f, setF] = useState({ price: String(u.price ?? ''), label: u.label, type: u.type, size: u.size_sqm == null ? '' : String(u.size_sqm), notes: u.notes ?? '', wing: (u.wing ?? '') as '' | 'N' | 'E' | 'S' | 'W', water_mode: u.water_mode, water_flat: String(u.water_flat || ''), elec_mode: u.elec_mode, elec_flat: String(u.elec_flat || '') })
   const save = useMutation({
-    mutationFn: () => api(`/units/${u.id}`, { method: 'PUT', body: { label: f.label, type: f.type, size_sqm: parseNum(f.size), notes: f.notes || null, wing: f.wing || null, water_mode: f.water_mode, water_flat: parseNum(f.water_flat) ?? 0, elec_mode: f.elec_mode, elec_flat: parseNum(f.elec_flat) ?? 0 } }),
+    mutationFn: () => api(`/units/${u.id}`, { method: 'PUT', body: { price: f.price.trim() ? parseNum(f.price) : null, label: f.label, type: f.type, size_sqm: parseNum(f.size), notes: f.notes || null, wing: f.wing || null, water_mode: f.water_mode, water_flat: parseNum(f.water_flat) ?? 0, elec_mode: f.elec_mode, elec_flat: parseNum(f.elec_flat) ?? 0 } }),
     onSuccess: () => { qc.invalidateQueries(); toast('Unit updated'); onClose() },
   })
   const del = useMutation({ mutationFn: () => api(`/units/${u.id}`, { method: 'DELETE' }), onSuccess: () => { qc.invalidateQueries(); toast('Unit deleted'); onClose() } })
   return (
-    <Modal title={`Edit unit ${u.label}`} onClose={onClose} footer={<>{!d.lease && !d.bills.length && !d.past_leases.length && <button className="btn ghost danger" style={{ marginRight: 'auto' }} onClick={() => confirm(`Delete unit ${u.label}?`) && del.mutate()}>Delete unit</button>}<button className="btn primary" onClick={() => save.mutate()} disabled={save.isPending}>Save</button></>}>
+    <Modal title={`Edit unit ${u.label}`} onClose={onClose} footer={<>{!d.lease && !d.bills.length && !d.past_leases.length && <button className="btn ghost danger" style={{ marginRight: 'auto' }} onClick={() => confirm(`Delete unit ${u.label}?`) && del.mutate()}>Delete unit</button>}<button className="btn primary" onClick={() => save.mutate()} disabled={save.isPending || !f.label.trim() || !f.type.trim() || (!!f.price.trim() && parseNum(f.price) === null)}>Save</button></>}>
       <div className="grid3">
-        <Field label="Label"><input value={f.label} maxLength={12} onChange={(e) => setF({ ...f, label: e.target.value })} /></Field>
-        <Field label="Type"><input list="unit-types" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })} /></Field>
+        <Field label="Unit name"><input value={f.label} maxLength={12} onChange={(e) => setF({ ...f, label: e.target.value })} /></Field>
+        <Field label="Type"><UnitTypeSelect value={f.type} onChange={(type) => setF((x) => ({ ...x, type }))} /></Field>
         <Field label="Size (m²)"><input inputMode="decimal" value={f.size} onChange={(e) => setF({ ...f, size: e.target.value })} /></Field>
       </div>
       <Field label="Wing (multi-side building styles)"><select value={f.wing} onChange={(e) => setF({ ...f, wing: e.target.value as any })}><option value="">Automatic</option><option value="N">North</option><option value="E">East</option><option value="S">South</option><option value="W">West</option></select></Field>
-      <datalist id="unit-types"><option>Bedsitter</option><option>1BR</option><option>2BR</option><option>3BR</option><option>Shop</option></datalist>
+      <Field label="Monthly price for this unit (KES)" hint={d.standard_price === null ? 'No standard price for this type yet. Set one under Settings.' : `Leave empty to use the standard ${u.type} price, ${money(d.standard_price)}.${d.lease ? ' The current lease keeps its rent.' : ''}`}>
+        <input inputMode="decimal" value={f.price} placeholder={d.standard_price === null ? '' : String(d.standard_price)} onChange={(e) => setF({ ...f, price: e.target.value })} />
+      </Field>
       <h4>Default utility billing</h4>
       <div className="grid2">
         <Field label="Water"><select value={f.water_mode} onChange={(e) => setF({ ...f, water_mode: e.target.value as any })}><option value="metered">Meter readings</option><option value="flat">Flat amount</option><option value="none">Not billed</option></select></Field>

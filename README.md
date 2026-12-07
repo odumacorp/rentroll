@@ -33,6 +33,8 @@ Reset the demo data any time with `npm run seed` (this wipes the database).
 - **Plot designer** (Building → *Design plot*) — pick a 3D style for the same units: *Classic blocks* (the original), *Courtyard · 4 sides* (brick-and-white wings, balconies, shop fronts, open parking, lift tower and roof frame, compound wall with gate, garden), U-shape, L-shape, twin blocks, single block. Choose which sides of the plot have buildings, the gate side, palette and finishes. The model auto-rotates and has Front/Right/Back/Left/Top buttons.
 - **Blueprint upload** — upload a floor-plan image (dark walls on light paper; PNG/JPG). The browser traces the walls, extrudes them in 3D, detects enclosed rooms and maps them to units (tap a room to reassign it or mark it a common area). The plan repeats on every floor. Not supported: PDF/CAD files.
 - **Add apartments & shops** — in the designer: add one or many to any floor (or a new floor), optionally pinned to a wing. Empty units can be deleted from their Edit screen.
+- **Walls** — the 3D view has a *Walls: shown / low / hidden* button and a floor selector to look inside. In the blueprint style you can draw walls and rooms by hand, erase traced walls, undo, or start from an empty plan (*Draw it myself*).
+- **Units & prices** (Settings) — rename units, pick their type, set a standard monthly price per type and override it for particular units. The price is offered when assigning a tenant; existing leases keep their agreed rent.
 - **Multiple properties** — add as many as you like (each with its own location, address, currency, rates, due day, payment instructions, M-Pesa details, layout and 3D style). Switch from the selector in the top bar; the **Properties** tab shows every property side by side (units, occupancy, outstanding, arrears). The demo has two: Nairobi and Mombasa.
 - **Notifications** — send a bill notice, an overdue reminder or a custom message (with `{first}`, `{unit}`, `{balance}`, `{due}`… placeholders) to selected bills, to everyone overdue in one tap (*Send reminders* on the arrears list), or to selected tenants. Always previewed first; per-recipient results; full *Sent messages* log. Reminders for several overdue bills go out as one message per tenant.
 - **Tenant management** — search, filter (group, status, lease ending), sort any column, group the list (by group, status, unit type, property), shift-click multi-select, bulk move to a group, bulk edit lease end / rent (set or ±%), bulk message, CSV export, and custom colour-coded **tenant groups**.
@@ -76,7 +78,7 @@ client/src  App.tsx · components/{Building3D,FloorPlan2D,Home,UnitPanel,BillFor
 
 ## Tests and the online demo
 
-- `npx tsx --test test/mvp.test.ts` runs 28 end-to-end checks against the real API (sign-in, landlord isolation, billing maths, payments, move-out, groups, notifications, properties, plot designer, photos).
+- `npx tsx --test test/mvp.test.ts` runs 37 end-to-end checks against the real API (sign-in, landlord isolation, billing maths, payments, move-out, groups, notifications, properties, plot designer, photos).
 - `node test/build-demo-harness.mjs && TEST_TARGET=demo npx tsx --test test/mvp.test.ts` runs the same checks against the in-browser demo backend.
 - `npm run build:demo -w client` builds the GitHub Pages demo: the same Express routes and SQL run in the page on sql.js (SQLite as WebAssembly). Pushing to `main` redeploys it via `.github/workflows/pages.yml`.
 

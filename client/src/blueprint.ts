@@ -1,4 +1,4 @@
-import type { BlueprintData, Rect } from './design'
+import type { BlueprintData, BlueprintRoom, Rect } from './design'
 
 export interface BlueprintOptions { threshold: number | null; invert: boolean; close: number }
 export const MAX_SIDE = 180
@@ -90,8 +90,18 @@ export function analyseBlueprint(l: Loaded, o: BlueprintOptions, prevSlots?: Blu
     const i = y * w + x
     if (wall[i] && !wall[i - 1] && !wall[i + 1] && !wall[i - w] && !wall[i + w]) { wall[i] = 0; wallCells-- }
   }
-  const closed = dilate(wall, w, h, o.close)
+  const rooms = detectRooms(wall, w, h, o.close)
+  // unusually large rooms (corridors, halls) default to "common area"; the rest become unit slots in reading order
+  const areas = rooms.map((r) => r.area).sort((a, b) => a - b)
+  const median = areas[Math.floor(areas.length / 2)] ?? 0
+  let n = 0
+  const slotted = rooms.map((r, i) => ({ ...r, id: i, slot: prevSlots?.rooms[i] ? prevSlots.rooms[i].slot : r.area > median * 1.8 ? -1 : n++ }))
+  return { data: { w, h, walls: runsToRects(wall, w, h), rooms: slotted, close: o.close }, wallCells }
+}
 
+/** Enclosed areas of a wall grid, in reading order. Slots are left for the caller to assign. */
+function detectRooms(wall: Uint8Array, w: number, h: number, close: number): BlueprintRoom[] {
+  const closed = dilate(wall, w, h, close)
   const label = new Int32Array(w * h).fill(-1)
   const comps: { cells: number[]; border: boolean }[] = []
   for (let s = 0; s < w * h; s++) {
@@ -121,12 +131,53 @@ export function analyseBlueprint(l: Loaded, o: BlueprintOptions, prevSlots?: Blu
   const band = h / 10
   rooms.sort((a, b) => Math.round(a.cy / band) - Math.round(b.cy / band) || a.cx - b.cx)
   rooms = rooms.slice(0, 250)
-  // unusually large rooms (corridors, halls) default to "common area"; the rest become unit slots in reading order
-  const areas = rooms.map((r) => r.area).sort((a, b) => a - b)
-  const median = areas[Math.floor(areas.length / 2)] ?? 0
+  return rooms
+}
+
+// ---------------- manual wall editing ----------------
+
+export const blankPlan = (): BlueprintData => ({ w: 180, h: 120, walls: [], rooms: [], close: 1 })
+
+export type Point = [number, number]
+
+export function wallMask(bp: BlueprintData): Uint8Array {
+  const m = new Uint8Array(bp.w * bp.h)
+  for (const [x, y, rw, rh] of bp.walls) for (let j = y; j < Math.min(bp.h, y + rh); j++) for (let i = x; i < Math.min(bp.w, x + rw); i++) m[j * bp.w + i] = 1
+  return m
+}
+
+/** Stamp a square brush along a line: value 1 draws wall, 0 erases it. */
+export function paintLine(mask: Uint8Array, w: number, h: number, a: Point, b: Point, size: number, value: 0 | 1) {
+  const steps = Math.max(1, Math.ceil(Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]))))
+  for (let s = 0; s <= steps; s++) {
+    const x0 = Math.round(a[0] + ((b[0] - a[0]) * s) / steps - size / 2), y0 = Math.round(a[1] + ((b[1] - a[1]) * s) / steps - size / 2)
+    for (let y = Math.max(0, y0); y < Math.min(h, y0 + size); y++) for (let x = Math.max(0, x0); x < Math.min(w, x0 + size); x++) mask[y * w + x] = value
+  }
+}
+
+/** Rebuild walls and rooms after an edit. Each room keeps the unit slot of the old room it overlaps most. */
+export function withWalls(bp: BlueprintData, mask: Uint8Array): BlueprintData {
+  const { w, h } = bp
+  const close = bp.close ?? 3
+  const owner = new Int32Array(w * h).fill(-1)
+  bp.rooms.forEach((r, i) => r.rects.forEach(([x, y, rw, rh]) => { for (let j = y; j < y + rh; j++) owner.fill(i, j * w + x, j * w + x + rw) }))
+  const found = detectRooms(mask, w, h, close)
+  const matches = found.map((r) => {
+    const hits = new Map<number, number>()
+    r.rects.forEach(([x, y, rw, rh]) => { for (let j = y; j < y + rh; j++) for (let i = x; i < x + rw; i++) { const o = owner[j * w + i]; if (o >= 0) hits.set(o, (hits.get(o) ?? 0) + 1) } })
+    const best = [...hits].sort((a, b) => b[1] - a[1])[0]
+    return best ? { old: best[0], cells: best[1] } : null
+  })
+  // when a room is split, the bigger half keeps the old slot
+  const slot: (number | undefined)[] = found.map(() => undefined)
+  const claimed = new Set<number>()
+  matches.map((m, i) => ({ m, i })).filter((x) => x.m).sort((a, b) => b.m!.cells - a.m!.cells).forEach(({ m, i }) => {
+    if (!claimed.has(m!.old)) { claimed.add(m!.old); slot[i] = bp.rooms[m!.old].slot }
+  })
+  const used = new Set(slot)
   let n = 0
-  rooms = rooms.map((r, i) => ({ ...r, id: i, slot: prevSlots?.rooms[i] ? prevSlots.rooms[i].slot : r.area > median * 1.8 ? -1 : n++ }))
-  return { data: { w, h, walls: runsToRects(wall, w, h), rooms }, wallCells }
+  const next = () => { while (used.has(n)) n++; used.add(n); return n }
+  return { ...bp, close, walls: runsToRects(mask, w, h), rooms: found.map((r, i) => ({ ...r, id: i, slot: slot[i] ?? next() })) }
 }
 
 /** A tidy demo plan so the feature can be tried without a file. */

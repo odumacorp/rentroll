@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import type { UnitSummaryRow } from '../types'
 import type { BlueprintRoom, Design } from '../design'
 import { STATUS_COLOR } from '../util'
-import { isDarkText, labelTexture } from './three-common'
+import { type WallMode, isDarkText, labelTexture } from './three-common'
 
 const WORLD = 26, WALL_H = 1.5, ROOM_H = 1.0, FLOOR_STEP = 1.75
 
@@ -15,7 +15,7 @@ export function blueprintExtent(design: Design, units: UnitSummaryRow[]) {
   return { radius: Math.hypot(w, h) / 2 + 2, height: floors * FLOOR_STEP + 1 }
 }
 
-function RoomBlock({ room, unit, floorY, k, bp, selected, onSelect }: { room: BlueprintRoom; unit?: UnitSummaryRow; floorY: number; k: number; bp: { w: number; h: number }; selected: boolean; onSelect: (id: number) => void }) {
+function RoomBlock({ room, unit, height, floorY, k, bp, selected, onSelect }: { height: number; room: BlueprintRoom; unit?: UnitSummaryRow; floorY: number; k: number; bp: { w: number; h: number }; selected: boolean; onSelect: (id: number) => void }) {
   const [hover, setHover] = useState(false)
   const common = room.slot < 0
   const color = unit ? STATUS_COLOR[unit.status] : common ? '#e5e7eb' : '#f1f5f9'
@@ -35,17 +35,17 @@ function RoomBlock({ room, unit, floorY, k, bp, selected, onSelect }: { room: Bl
         const w = r[2] * k, d = r[3] * k
         const x = (r[0] + r[2] / 2 - bp.w / 2) * k, z = (r[1] + r[3] / 2 - bp.h / 2) * k
         return (
-          <group key={i} position={[x, floorY + ROOM_H / 2, z]}>
-            {selected && <mesh scale={[1.05, 1.08, 1.05]}><boxGeometry args={[w, ROOM_H, d]} /><meshBasicMaterial color="#0ea5e9" side={THREE.BackSide} /></mesh>}
+          <group key={i} position={[x, floorY + height / 2, z]}>
+            {selected && <mesh scale={[1.05, 1.08, 1.05]}><boxGeometry args={[w, height, d]} /><meshBasicMaterial color="#0ea5e9" side={THREE.BackSide} /></mesh>}
             <mesh>
-              <boxGeometry args={[w, ROOM_H, d]} />
+              <boxGeometry args={[w, height, d]} />
               <meshStandardMaterial color={color} emissive={color} emissiveIntensity={unit ? (hover ? 0.5 : selected ? 0.3 : 0.08) : 0} roughness={0.6} transparent={!unit} opacity={unit ? 1 : 0.7} />
             </mesh>
           </group>
         )
       })}
       {tex && lw > 0.4 && (
-        <mesh position={[cx, floorY + ROOM_H + 0.015, cz]} rotation={[-Math.PI / 2, 0, 0]}>
+        <mesh position={[cx, floorY + height + 0.015, cz]} rotation={[-Math.PI / 2, 0, 0]}>
           <planeGeometry args={[lw, lw / 2]} /><meshBasicMaterial map={tex} transparent toneMapped={false} />
         </mesh>
       )}
@@ -53,7 +53,7 @@ function RoomBlock({ room, unit, floorY, k, bp, selected, onSelect }: { room: Bl
   )
 }
 
-function Walls({ rects, floors, k, bp }: { rects: [number, number, number, number][]; floors: number[]; k: number; bp: { w: number; h: number } }) {
+function Walls({ rects, floors, height, k, bp }: { height: number; rects: [number, number, number, number][]; floors: number[]; k: number; bp: { w: number; h: number } }) {
   const ref = useRef<THREE.InstancedMesh>(null)
   const count = rects.length * floors.length
   useLayoutEffect(() => {
@@ -62,12 +62,12 @@ function Walls({ rects, floors, k, bp }: { rects: [number, number, number, numbe
     const o = new THREE.Object3D()
     let n = 0
     floors.forEach((fi) => rects.forEach((r) => {
-      o.position.set((r[0] + r[2] / 2 - bp.w / 2) * k, fi * FLOOR_STEP + WALL_H / 2, (r[1] + r[3] / 2 - bp.h / 2) * k)
-      o.scale.set(r[2] * k, WALL_H, r[3] * k)
+      o.position.set((r[0] + r[2] / 2 - bp.w / 2) * k, fi * FLOOR_STEP + height / 2, (r[1] + r[3] / 2 - bp.h / 2) * k)
+      o.scale.set(r[2] * k, height, r[3] * k)
       o.updateMatrix(); m.setMatrixAt(n++, o.matrix)
     }))
     m.instanceMatrix.needsUpdate = true
-  }, [rects, floors, k, bp.w, bp.h])
+  }, [rects, floors, height, k, bp.w, bp.h])
   if (!count) return null
   return (
     <instancedMesh ref={ref} args={[undefined, undefined, count]} key={count}>
@@ -77,7 +77,7 @@ function Walls({ rects, floors, k, bp }: { rects: [number, number, number, numbe
   )
 }
 
-export function BlueprintScene({ units, design, selectedId, onSelect }: { units: UnitSummaryRow[]; design: Design; selectedId: number | null; onSelect: (id: number) => void }) {
+export function BlueprintScene({ units, design, selectedId, onSelect, walls, maxFloor }: { units: UnitSummaryRow[]; design: Design; selectedId: number | null; onSelect: (id: number) => void; walls: WallMode; maxFloor: number }) {
   const bp = design.blueprint
   const floorList = useMemo(() => [...new Set(units.map((u) => u.floor))].sort((a, b) => a - b), [units])
   const byFloor = useMemo(() => {
@@ -87,20 +87,21 @@ export function BlueprintScene({ units, design, selectedId, onSelect }: { units:
   }, [units, floorList])
   if (!bp) return <mesh position={[0, 0.5, 0]}><boxGeometry args={[4, 1, 4]} /><meshStandardMaterial color="#cbd5e1" /></mesh>
   const k = WORLD / Math.max(bp.w, bp.h)
-  const fIdx = floorList.map((_, i) => i)
+  const shown = floorList.filter((f) => f <= maxFloor)
+  const fIdx = shown.map((_, i) => i)
   return (
     <group>
       <mesh position={[0, -0.04, 0]}><boxGeometry args={[bp.w * k + 4, 0.08, bp.h * k + 4]} /><meshStandardMaterial color="#c9c4b8" /></mesh>
-      {floorList.map((f, i) => (
+      {shown.map((f, i) => (
         <group key={f}>
           <mesh position={[0, i * FLOOR_STEP - 0.07 + 0.01, 0]}><boxGeometry args={[bp.w * k + 0.5, 0.14, bp.h * k + 0.5]} /><meshStandardMaterial color="#8d97a5" /></mesh>
           {bp.rooms.map((r) => {
             const unit = r.slot >= 0 ? byFloor.get(f)?.[r.slot] : undefined
-            return <RoomBlock key={r.id} room={r} unit={unit} floorY={i * FLOOR_STEP} k={k} bp={bp} selected={!!unit && unit.id === selectedId} onSelect={onSelect} />
+            return <RoomBlock key={r.id} height={walls === 'full' ? ROOM_H : 0.1} room={r} unit={unit} floorY={i * FLOOR_STEP} k={k} bp={bp} selected={!!unit && unit.id === selectedId} onSelect={onSelect} />
           })}
         </group>
       ))}
-      <Walls rects={bp.walls} floors={fIdx} k={k} bp={bp} />
+      {walls !== 'off' && <Walls height={walls === 'full' ? WALL_H : 0.4} rects={bp.walls} floors={fIdx} k={k} bp={bp} />}
     </group>
   )
 }

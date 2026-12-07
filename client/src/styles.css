@@ -394,3 +394,18 @@ input[type=range] { padding: 0; min-height: 32px; }
 .brand-link { text-decoration: none; color: inherit; cursor: pointer; } .brand-link:hover b { text-decoration: underline; }
 .logo-btn { background: none; border: 0; padding: 0; cursor: pointer; display: inline-block; border-radius: 50%; line-height: 0; text-decoration: none; }
 .logo-btn:hover { opacity: .85; } .login-card .logo-btn { display: block; margin: 0 auto; }
+
+/* ---------- wall editor, view controls, units & prices ---------- */
+.cam-bar select { pointer-events: auto; width: auto; border: 0; background: rgba(15,23,42,.72); color: #fff; padding: 4px 8px; border-radius: 8px; font-size: 12px; font-weight: 600; min-height: 30px; cursor: pointer; }
+.bp-stage.drawing svg { touch-action: none; cursor: crosshair; user-select: none; }
+.bp-stage svg { max-height: 420px; }
+.brush { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.link.rename { font-size: 13px; font-weight: 600; margin-left: 10px; vertical-align: middle; }
+.type-custom { flex-wrap: nowrap; } .type-custom input { flex: 1; min-width: 0; }
+.price-types { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.price-types label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 700; }
+.price-types input { width: 100%; min-width: 0; }
+.price-units { max-height: 460px; overflow: auto; }
+.price-units input, .price-units select { width: 100%; min-width: 80px; }
+.price-units td { vertical-align: top; } .price-units td small { display: block; }
+input[aria-invalid="true"] { border-color: var(--red); }

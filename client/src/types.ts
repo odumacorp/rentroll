@@ -12,11 +12,13 @@ export interface Building {
 export interface UnitSummaryRow {
   id: number; label: string; floor: number; position: number; type: string; size_sqm: number | null
   status: UnitStatus; balance: number; overdue_amount: number; oldest_days_overdue: number; credit: number
+  price: number | null; list_price: number | null
   tenant_name: string | null; rent: number | null; cover_url: string | null; wing: Side | null
 }
 export type Side = 'N' | 'E' | 'S' | 'W'
 export interface BuildingResponse {
   building: Building; units: UnitSummaryRow[]; today: string
+  type_prices: { type: string; rent: number }[]
   config: { daraja: boolean; sms: boolean; email: boolean }
 }
 export interface Tenant { group_id?: number | null; id: number; name: string; phone: string | null; email: string | null; national_id: string | null }
@@ -41,10 +43,11 @@ export interface Payment {
 export interface Photo { id: number; url: string; caption: string | null; is_cover: number }
 export interface UnitRow {
   id: number; label: string; floor: number; type: string; size_sqm: number | null; notes: string | null; wing: Side | null
+  price: number | null
   water_mode: 'metered' | 'flat' | 'none'; water_flat: number; elec_mode: 'metered' | 'flat' | 'token' | 'none'; elec_flat: number
 }
 export interface UnitDetail {
-  unit: UnitRow; lease: Lease | null; tenant: Tenant | null
+  unit: UnitRow; standard_price: number | null; list_price: number | null; lease: Lease | null; tenant: Tenant | null
   summary: { status: UnitStatus; balance: number; overdue_amount: number; oldest_days_overdue: number; credit: number }
   photos: Photo[]; bills: (Bill & { items: BillItem[] })[]; payments: Payment[]
   past_leases: (Lease & { tenant_name: string })[]

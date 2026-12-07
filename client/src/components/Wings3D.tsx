@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import type { Side, UnitSummaryRow } from '../types'
 import { type Design, type Palette, activeSides, arrangeWings } from '../design'
 import { STATUS_COLOR } from '../util'
-import { FH, brickTexture, isDarkText, labelTexture, paverTexture, slatTexture } from './three-common'
+import { FH, type WallMode, brickTexture, isDarkText, labelTexture, paverTexture, slatTexture } from './three-common'
 
 const BAY = 2.6, WD = 3.4, SLAB = 0.16, MARGIN = 2.8
 
@@ -58,6 +58,23 @@ export function wingsExtent(units: UnitSummaryRow[], d: Design) {
 }
 
 // ---------------- one apartment / shop bay ----------------
+/** A bay with its walls cut down or removed: a status-coloured floor you can look into. */
+function OpenBay({ u, x, bw, wall, walls, selected, onSelect }: { u: UnitSummaryRow; x: number; bw: number; wall: Wall; walls: WallMode; selected: boolean; onSelect: (id: number) => void }) {
+  const color = STATUS_COLOR[u.status]
+  const tex = useMemo(() => labelTexture(u.label, u.tenant_name?.split(' ')[0] ?? 'Vacant', isDarkText(u.status)), [u.label, u.tenant_name, u.status])
+  useEffect(() => () => tex.dispose(), [tex])
+  const lw = Math.min(bw * 0.85, 2.4), T = 0.12, H = 0.45
+  const edges: [number, number, number, number][] = [[0, -WD / 2 + T / 2, bw, T], [0, WD / 2 - T / 2, bw, T], [-bw / 2 + T / 2, 0, T, WD], [bw / 2 - T / 2, 0, T, WD]]
+  return (
+    <group position={[x, SLAB, 0]} onClick={(e) => { e.stopPropagation(); onSelect(u.id) }} onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = 'pointer' }} onPointerOut={() => { document.body.style.cursor = '' }}>
+      <mesh position={[0, 0.04, 0]}><boxGeometry args={[bw - 0.08, 0.08, WD - 0.08]} /><meshStandardMaterial color={color} emissive={color} emissiveIntensity={selected ? 0.5 : 0.12} /></mesh>
+      <mesh position={[0, 0.095, 0]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[lw, lw / 2]} /><meshBasicMaterial map={tex} transparent toneMapped={false} /></mesh>
+      {walls === 'low' && edges.map(([ex, ez, w, d], i) => <mesh key={i} position={[ex, H / 2, ez]}><boxGeometry args={[w, H, d]} /><WallMat kind={wall} w={Math.max(w, d)} h={H} /></mesh>)}
+      {selected && walls === 'off' && <mesh position={[0, 0.02, 0]}><boxGeometry args={[bw + 0.14, 0.05, WD + 0.14]} /><meshBasicMaterial color="#0ea5e9" /></mesh>}
+    </group>
+  )
+}
+
 function Bay({ u, x, bw, wall, balcony, selected, onSelect }: { u: UnitSummaryRow; x: number; bw: number; wall: Wall; balcony: boolean; selected: boolean; onSelect: (id: number) => void }) {
   const [hover, setHover] = useState(false)
   const color = STATUS_COLOR[u.status]
@@ -131,10 +148,11 @@ function Pilotis({ L }: { L: number }) {
   )
 }
 
-function Wing({ w, d, selectedId, onSelect, first }: { w: WingInfo; d: Design; selectedId: number | null; onSelect: (id: number) => void; first: boolean }) {
+function Wing({ w, d, selectedId, onSelect, first, walls, maxFloor }: { w: WingInfo; d: Design; selectedId: number | null; onSelect: (id: number) => void; first: boolean; walls: WallMode; maxFloor: number }) {
   const pal = PAL[d.palette]
   const floors: number[] = []
-  for (let f = w.startF; f <= w.maxF; f++) floors.push(f)
+  for (let f = w.startF; f <= Math.min(w.maxF, maxFloor); f++) floors.push(f)
+  const roof = walls === 'full' && maxFloor >= w.maxF
   const roofY = (w.maxF + 1) * FH
   return (
     <group position={w.pos} rotation={[0, w.rotY, 0]}>
@@ -146,7 +164,7 @@ function Wing({ w, d, selectedId, onSelect, first }: { w: WingInfo; d: Design; s
           return (
             <group key={f}>
               {slab}
-              <group position={[0, y, 0]}>{f < w.minF ? <Pilotis L={w.L} /> : <Filler x={0} w={w.L} wall={pal.b} />}</group>
+              <group position={[0, y, 0]}>{f < w.minF ? <Pilotis L={w.L} /> : walls === 'full' && <Filler x={0} w={w.L} wall={pal.b} />}</group>
             </group>
           )
         }
@@ -156,20 +174,26 @@ function Wing({ w, d, selectedId, onSelect, first }: { w: WingInfo; d: Design; s
           <group key={f}>
             {slab}
             <group position={[0, y, 0]}>
-              <Filler x={-w.L / 2 + rest / 2} w={rest} wall={pal.a === 'brick' ? 'brick' : pal.a} />
-              <Filler x={w.L / 2 - rest / 2} w={rest} wall={pal.a === 'brick' ? 'brick' : pal.a} />
-              {list.map((u, i) => (
+              {walls === 'full' && <Filler x={-w.L / 2 + rest / 2} w={rest} wall={pal.a === 'brick' ? 'brick' : pal.a} />}
+              {walls === 'full' && <Filler x={w.L / 2 - rest / 2} w={rest} wall={pal.a === 'brick' ? 'brick' : pal.a} />}
+              {list.map((u, i) => walls !== 'full' ? (
+                <OpenBay key={u.id} u={u} x={-used / 2 + bw * (i + 0.5)} bw={bw} wall={i % 2 === 0 ? pal.a : pal.b} walls={walls} selected={u.id === selectedId} onSelect={onSelect} />
+              ) : (
                 <Bay key={u.id} u={u} x={-used / 2 + bw * (i + 0.5)} bw={bw} wall={i % 2 === 0 ? pal.a : pal.b} balcony={d.balconies} selected={u.id === selectedId} onSelect={onSelect} />
               ))}
             </group>
           </group>
         )
       })}
-      {/* roof slab + parapet */}
-      <mesh position={[0, roofY + SLAB / 2, 0]}><boxGeometry args={[w.L + 0.3, SLAB, WD + 0.3]} /><meshStandardMaterial color="#f6f4ef" /></mesh>
-      {[-1, 1].map((s) => <mesh key={`p${s}`} position={[0, roofY + 0.33, s * (WD / 2 + 0.1)]}><boxGeometry args={[w.L + 0.3, 0.34, 0.12]} /><meshStandardMaterial color="#f1efe9" /></mesh>)}
-      {[-1, 1].map((s) => <mesh key={`e${s}`} position={[s * (w.L / 2 + 0.1), roofY + 0.33, 0]}><boxGeometry args={[0.12, 0.34, WD + 0.3]} /><meshStandardMaterial color="#f1efe9" /></mesh>)}
-      {d.roofFeatures && first && (
+      {roof && (
+        <>
+          {/* roof slab + parapet */}
+          <mesh position={[0, roofY + SLAB / 2, 0]}><boxGeometry args={[w.L + 0.3, SLAB, WD + 0.3]} /><meshStandardMaterial color="#f6f4ef" /></mesh>
+          {[-1, 1].map((s) => <mesh key={`p${s}`} position={[0, roofY + 0.33, s * (WD / 2 + 0.1)]}><boxGeometry args={[w.L + 0.3, 0.34, 0.12]} /><meshStandardMaterial color="#f1efe9" /></mesh>)}
+          {[-1, 1].map((s) => <mesh key={`e${s}`} position={[s * (w.L / 2 + 0.1), roofY + 0.33, 0]}><boxGeometry args={[0.12, 0.34, WD + 0.3]} /><meshStandardMaterial color="#f1efe9" /></mesh>)}
+        </>
+      )}
+      {roof && d.roofFeatures && first && (
         <group position={[0, roofY, 0]}>
           <mesh position={[-w.L / 2 + 1.5, FH * 0.5 + 0.1, 0]}><boxGeometry args={[2.3, FH, 2.2]} /><meshStandardMaterial color="#f1efe9" /></mesh>
           <mesh position={[-w.L / 2 + 1.5, FH + 0.18, 0]}><boxGeometry args={[2.6, 0.16, 2.5]} /><meshStandardMaterial color="#e6e2da" /></mesh>
@@ -261,12 +285,12 @@ function Compound({ l, d }: { l: Layout; d: Design }) {
   )
 }
 
-export function WingsScene({ units, design, selectedId, onSelect }: { units: UnitSummaryRow[]; design: Design; selectedId: number | null; onSelect: (id: number) => void }) {
+export function WingsScene({ units, design, selectedId, onSelect, walls, maxFloor }: { units: UnitSummaryRow[]; design: Design; selectedId: number | null; onSelect: (id: number) => void; walls: WallMode; maxFloor: number }) {
   const l = useMemo(() => wingsLayout(units, design), [units, design])
   return (
     <group>
-      <Compound l={l} d={design} />
-      {l.wings.map((w, i) => <Wing key={w.side} w={w} d={design} selectedId={selectedId} onSelect={onSelect} first={i === 0} />)}
+      <Compound l={l} d={walls === 'off' ? { ...design, wall: false } : design} />
+      {l.wings.map((w, i) => <Wing key={w.side} w={w} d={design} selectedId={selectedId} onSelect={onSelect} first={i === 0} walls={walls} maxFloor={maxFloor} />)}
     </group>
   )
 }

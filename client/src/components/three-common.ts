@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import type { UnitStatus } from '../types'
 
+export type WallMode = 'full' | 'low' | 'off'
+export const WALL_MODES: WallMode[] = ['full', 'low', 'off']
 export const FH = 1.55 // floor height used by the realistic templates
 
 const cache = new Map<string, THREE.Texture>()
