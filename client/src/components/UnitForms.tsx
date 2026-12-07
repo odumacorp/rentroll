@@ -1,0 +1,157 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api } from '../api'
+import type { Lease, Tenant, TenantRow, UnitDetail, UnitRow } from '../types'
+import { addMonths, money, parseNum, todayStr } from '../util'
+import { ErrorBox, Field, Modal, useToast } from './ui'
+
+export function TenantFields({ v, set }: { v: { name: string; phone: string; email: string; national_id: string }; set: (p: Partial<typeof v>) => void }) {
+  return (
+    <>
+      <Field label="Full name"><input value={v.name} onChange={(e) => set({ name: e.target.value })} autoComplete="off" /></Field>
+      <div className="grid2">
+        <Field label="Phone"><input value={v.phone} onChange={(e) => set({ phone: e.target.value })} inputMode="tel" placeholder="07XX XXX XXX" /></Field>
+        <Field label="Email"><input value={v.email} onChange={(e) => set({ email: e.target.value })} type="email" /></Field>
+      </div>
+      <Field label="National ID"><input value={v.national_id} onChange={(e) => set({ national_id: e.target.value })} /></Field>
+    </>
+  )
+}
+const blankTenant = { name: '', phone: '', email: '', national_id: '' }
+const fromTenant = (t: Tenant) => ({ name: t.name, phone: t.phone ?? '', email: t.email ?? '', national_id: t.national_id ?? '' })
+
+export function AssignTenantModal({ unit, onClose }: { unit: UnitRow; onClose: () => void }) {
+  const qc = useQueryClient(), toast = useToast()
+  const tenants = useQuery({ queryKey: ['tenants'], queryFn: () => api<TenantRow[]>('/tenants') })
+  const free = (tenants.data ?? []).filter((t) => !t.unit_id)
+  const [mode, setMode] = useState<'new' | 'existing'>('new')
+  const [existing, setExisting] = useState<number | ''>('')
+  const [t, setT] = useState(blankTenant)
+  const [start, setStart] = useState(todayStr())
+  const [end, setEnd] = useState(addMonths(todayStr(), 12))
+  const [rent, setRent] = useState('')
+  const [depositEdit, setDeposit] = useState<string | null>(null)
+  const deposit = depositEdit ?? rent
+  const save = useMutation({
+    mutationFn: () => api(`/units/${unit.id}/lease`, { body: {
+      ...(mode === 'existing' ? { tenant_id: Number(existing) } : { tenant: { ...t, email: t.email || undefined } }),
+      start_date: start, end_date: end || null, monthly_rent: parseNum(rent) ?? 0, deposit: parseNum(deposit) ?? 0,
+    } }),
+    onSuccess: () => { qc.invalidateQueries(); toast(`Tenant assigned to ${unit.label}`); onClose() },
+  })
+  const ok = (mode === 'existing' ? !!existing : t.name.trim()) && parseNum(rent) !== null
+  return (
+    <Modal title={`Assign tenant · ${unit.label}`} onClose={onClose} footer={<button className="btn primary" disabled={!ok || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : 'Assign tenant'}</button>}>
+      <div className="seg wide">
+        <button type="button" className={mode === 'new' ? 'on' : ''} onClick={() => setMode('new')}>New tenant</button>
+        <button type="button" className={mode === 'existing' ? 'on' : ''} onClick={() => setMode('existing')} disabled={!free.length}>Existing ({free.length})</button>
+      </div>
+      {mode === 'existing'
+        ? <Field label="Tenant"><select value={existing} onChange={(e) => setExisting(e.target.value ? Number(e.target.value) : '')}><option value="">Choose…</option>{free.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>
+        : <TenantFields v={t} set={(p) => setT({ ...t, ...p })} />}
+      <h4>Lease</h4>
+      <div className="grid2">
+        <Field label="Start date"><input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></Field>
+        <Field label="End date"><input type="date" value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
+        <Field label="Monthly rent (KES)"><input inputMode="decimal" value={rent} onChange={(e) => setRent(e.target.value)} /></Field>
+        <Field label="Deposit held (KES)" hint="Defaults to one month's rent"><input inputMode="decimal" value={deposit} onChange={(e) => setDeposit(e.target.value)} /></Field>
+      </div>
+      <ErrorBox error={save.error} />
+    </Modal>
+  )
+}
+
+export function EditTenancyModal({ d, onClose }: { d: UnitDetail; onClose: () => void }) {
+  const qc = useQueryClient(), toast = useToast()
+  const lease = d.lease as Lease, tenant = d.tenant as Tenant
+  const [t, setT] = useState(fromTenant(tenant))
+  const [start, setStart] = useState(lease.start_date)
+  const [end, setEnd] = useState(lease.end_date ?? '')
+  const [rent, setRent] = useState(String(lease.monthly_rent))
+  const [deposit, setDeposit] = useState(String(lease.deposit))
+  const save = useMutation({
+    mutationFn: async () => {
+      await api(`/tenants/${tenant.id}`, { method: 'PUT', body: { ...t, email: t.email } })
+      await api(`/leases/${lease.id}`, { method: 'PUT', body: { start_date: start, end_date: end || null, monthly_rent: parseNum(rent) ?? 0, deposit: parseNum(deposit) ?? 0 } })
+    },
+    onSuccess: () => { qc.invalidateQueries(); toast('Saved'); onClose() },
+  })
+  return (
+    <Modal title="Edit tenant & lease" onClose={onClose} footer={<button className="btn primary" disabled={!t.name.trim() || save.isPending} onClick={() => save.mutate()}>Save</button>}>
+      <TenantFields v={t} set={(p) => setT({ ...t, ...p })} />
+      <h4>Lease</h4>
+      <div className="grid2">
+        <Field label="Start date"><input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></Field>
+        <Field label="End date"><input type="date" value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
+        <Field label="Monthly rent (KES)" hint="Applies to future bills"><input inputMode="decimal" value={rent} onChange={(e) => setRent(e.target.value)} /></Field>
+        <Field label="Deposit held (KES)"><input inputMode="decimal" value={deposit} onChange={(e) => setDeposit(e.target.value)} /></Field>
+      </div>
+      <ErrorBox error={save.error} />
+    </Modal>
+  )
+}
+
+export function MoveOutModal({ d, onClose }: { d: UnitDetail; onClose: () => void }) {
+  const qc = useQueryClient(), toast = useToast()
+  const lease = d.lease as Lease
+  const [date, setDate] = useState(todayStr())
+  const [deduct, setDeduct] = useState('0')
+  const [refundTouched, setRefundTouched] = useState<string | null>(null)
+  const ded = parseNum(deduct) ?? 0
+  const refund = refundTouched ?? String(Math.max(0, lease.deposit - ded))
+  const [apply, setApply] = useState(true)
+  const [note, setNote] = useState('')
+  const owed = d.summary.balance
+  const over = ded + (parseNum(refund) ?? 0) > lease.deposit
+  const save = useMutation({
+    mutationFn: () => api<{ applied_to_balance: number; unpaid_balance: number }>(`/leases/${lease.id}/move-out`, { body: { moved_out_on: date, deposit_refunded: parseNum(refund) ?? 0, deposit_deductions: ded, apply_deductions_to_balance: apply, note: note || null } }),
+    onSuccess: (r) => { qc.invalidateQueries(); toast(r.unpaid_balance > 0 ? `Moved out. ${money(r.unpaid_balance)} remains unpaid.` : 'Moved out. Unit is now vacant.'); onClose() },
+  })
+  return (
+    <Modal title={`Move out · ${d.unit.label}`} onClose={onClose} footer={<button className="btn danger" disabled={over || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : 'End lease & mark vacant'}</button>}>
+      <p>Ending the lease for <b>{d.tenant?.name}</b>. The unit turns grey (vacant) and billing stops.</p>
+      {owed > 0 && <div className="warn">Outstanding balance: <b>{money(owed)}</b>. Deduct it from the deposit below, or it stays on record as unpaid.</div>}
+      <div className="grid2">
+        <Field label="Move-out date"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+        <Field label="Deposit held"><input value={money(lease.deposit)} disabled /></Field>
+        <Field label="Deductions (KES)" hint="Damages, unpaid bills…"><input inputMode="decimal" value={deduct} onChange={(e) => { setDeduct(e.target.value); setRefundTouched(null) }} /></Field>
+        <Field label="Refund to tenant (KES)"><input inputMode="decimal" value={refund} onChange={(e) => setRefundTouched(e.target.value)} /></Field>
+      </div>
+      {over && <div className="error-box">Deductions + refund exceed the deposit held.</div>}
+      {ded > 0 && owed > 0 && <label className="check"><input type="checkbox" checked={apply} onChange={(e) => setApply(e.target.checked)} /> Apply deductions to the unpaid bills</label>}
+      <Field label="Note"><textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Condition of unit, keys returned…" /></Field>
+      <ErrorBox error={save.error} />
+    </Modal>
+  )
+}
+
+export function EditUnitModal({ d, onClose }: { d: UnitDetail; onClose: () => void }) {
+  const qc = useQueryClient(), toast = useToast()
+  const u = d.unit
+  const [f, setF] = useState({ label: u.label, type: u.type, size: u.size_sqm == null ? '' : String(u.size_sqm), notes: u.notes ?? '', wing: (u.wing ?? '') as '' | 'N' | 'E' | 'S' | 'W', water_mode: u.water_mode, water_flat: String(u.water_flat || ''), elec_mode: u.elec_mode, elec_flat: String(u.elec_flat || '') })
+  const save = useMutation({
+    mutationFn: () => api(`/units/${u.id}`, { method: 'PUT', body: { label: f.label, type: f.type, size_sqm: parseNum(f.size), notes: f.notes || null, wing: f.wing || null, water_mode: f.water_mode, water_flat: parseNum(f.water_flat) ?? 0, elec_mode: f.elec_mode, elec_flat: parseNum(f.elec_flat) ?? 0 } }),
+    onSuccess: () => { qc.invalidateQueries(); toast('Unit updated'); onClose() },
+  })
+  const del = useMutation({ mutationFn: () => api(`/units/${u.id}`, { method: 'DELETE' }), onSuccess: () => { qc.invalidateQueries(); toast('Unit deleted'); onClose() } })
+  return (
+    <Modal title={`Edit unit ${u.label}`} onClose={onClose} footer={<>{!d.lease && !d.bills.length && !d.past_leases.length && <button className="btn ghost danger" style={{ marginRight: 'auto' }} onClick={() => confirm(`Delete unit ${u.label}?`) && del.mutate()}>Delete unit</button>}<button className="btn primary" onClick={() => save.mutate()} disabled={save.isPending}>Save</button></>}>
+      <div className="grid3">
+        <Field label="Label"><input value={f.label} maxLength={12} onChange={(e) => setF({ ...f, label: e.target.value })} /></Field>
+        <Field label="Type"><input list="unit-types" value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })} /></Field>
+        <Field label="Size (m²)"><input inputMode="decimal" value={f.size} onChange={(e) => setF({ ...f, size: e.target.value })} /></Field>
+      </div>
+      <Field label="Wing (multi-side building styles)"><select value={f.wing} onChange={(e) => setF({ ...f, wing: e.target.value as any })}><option value="">Automatic</option><option value="N">North</option><option value="E">East</option><option value="S">South</option><option value="W">West</option></select></Field>
+      <datalist id="unit-types"><option>Bedsitter</option><option>1BR</option><option>2BR</option><option>3BR</option><option>Shop</option></datalist>
+      <h4>Default utility billing</h4>
+      <div className="grid2">
+        <Field label="Water"><select value={f.water_mode} onChange={(e) => setF({ ...f, water_mode: e.target.value as any })}><option value="metered">Meter readings</option><option value="flat">Flat amount</option><option value="none">Not billed</option></select></Field>
+        <Field label="Flat water (KES)"><input inputMode="decimal" value={f.water_flat} disabled={f.water_mode !== 'flat'} onChange={(e) => setF({ ...f, water_flat: e.target.value })} /></Field>
+        <Field label="Electricity"><select value={f.elec_mode} onChange={(e) => setF({ ...f, elec_mode: e.target.value as any })}><option value="metered">Meter readings</option><option value="flat">Fixed charge</option><option value="token">Prepaid token top-up</option><option value="none">Not billed</option></select></Field>
+        <Field label="Fixed / token (KES)"><input inputMode="decimal" value={f.elec_flat} disabled={f.elec_mode !== 'flat' && f.elec_mode !== 'token'} onChange={(e) => setF({ ...f, elec_flat: e.target.value })} /></Field>
+      </div>
+      <Field label="Notes"><textarea rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
+      <ErrorBox error={save.error} />
+    </Modal>
+  )
+}

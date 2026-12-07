@@ -1,0 +1,319 @@
+import { after, before, describe, test } from 'node:test'
+import assert from 'node:assert/strict'
+import bcrypt from 'bcryptjs'
+import { setup, type Api } from './harness.js'
+
+let api: Api
+let A = '' // landlord A token (demo account)
+let B = '' // landlord B token (a second, separate account)
+const ok = (r: { status: number; body: any }, msg = '') => assert.equal(r.status, 200, `${msg} -> ${r.status} ${JSON.stringify(r.body)}`)
+const today = new Date()
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const unitByLabel = async (label: string, building = 1) => (await api.call('GET', '/building', undefined, { token: A, building })).body.units.find((u: any) => u.label === label)
+const nextPeriod = (n = 1) => { const d = new Date(today.getFullYear(), today.getMonth() + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
+
+before(async () => {
+  api = await setup()
+  const login = async (email: string, password: string) => (await api.call('POST', '/auth/login', { email, password }))
+  A = (await login('demo@rentroll.test', 'demo1234')).body.token
+  // a second landlord with their own building, tenant, unit and bill
+  api.sql.prepare('INSERT INTO landlords (name, email, password_hash) VALUES (?,?,?)').run('Other Landlord', 'other@example.test', bcrypt.hashSync('otherpass1', 4))
+  const lid = (api.sql.prepare("SELECT id FROM landlords WHERE email = 'other@example.test'").get() as any).id
+  api.sql.prepare("INSERT INTO buildings (landlord_id, name) VALUES (?, 'B-Tower')").run(lid)
+  const bid = (api.sql.prepare('SELECT id FROM buildings WHERE landlord_id = ?').get(lid) as any).id
+  api.sql.prepare("INSERT INTO units (building_id, label, floor, position) VALUES (?, 'X1', 0, 0)").run(bid)
+  B = (await login('other@example.test', 'otherpass1')).body.token
+  assert.ok(A && B, 'both landlords can sign in')
+})
+after(async () => { await api?.stop() })
+
+describe('auth', () => {
+  test('rejects wrong password and missing/garbage tokens', async () => {
+    assert.equal((await api.call('POST', '/auth/login', { email: 'demo@rentroll.test', password: 'nope' })).status, 401)
+    assert.equal((await api.call('GET', '/building')).status, 401)
+    assert.equal((await api.call('GET', '/building', undefined, { token: 'garbage' })).status, 401)
+    assert.equal((await api.call('POST', '/auth/login', { email: 'not-an-email', password: 'x' })).status, 400)
+  })
+  test('/auth/me returns the signed-in landlord', async () => {
+    const r = await api.call('GET', '/auth/me', undefined, { token: A }); ok(r)
+    assert.equal(r.body.email, 'demo@rentroll.test')
+  })
+  test('password change needs the current password and 8+ characters', async () => {
+    assert.equal((await api.call('POST', '/auth/password', { current: 'wrong', next: 'longenough1' }, { token: A })).status, 400)
+    assert.equal((await api.call('POST', '/auth/password', { current: 'demo1234', next: 'short' }, { token: A })).status, 400)
+  })
+})
+
+describe('tenant isolation between landlords', () => {
+  test("B cannot read or change A's data", async () => {
+    const g2 = await unitByLabel('G2')
+    assert.equal((await api.call('GET', `/units/${g2.id}`, undefined, { token: B })).status, 404)
+    assert.equal((await api.call('PUT', `/units/${g2.id}`, { label: 'HACK', type: '1BR', water_mode: 'none', water_flat: 0, elec_mode: 'none', elec_flat: 0 }, { token: B })).status, 404)
+    assert.equal((await api.call('POST', '/payments', { unit_id: g2.id, amount: 100, method: 'cash' }, { token: B })).status, 404)
+    assert.equal((await api.call('GET', '/bills/1/pdf', undefined, { token: B })).status, 404)
+    assert.equal((await api.call('DELETE', '/bills/1', undefined, { token: B })).status, 404)
+    assert.equal((await api.call('POST', `/units/${g2.id}/lease`, { tenant: { name: 'x' }, start_date: '2026-01-01', monthly_rent: 1, deposit: 0 }, { token: B })).status, 404)
+    const b = await api.call('GET', '/building', undefined, { token: B }); ok(b)
+    assert.deepEqual(b.body.units.map((u: any) => u.label), ['X1'])
+    assert.equal((await api.call('GET', '/tenants?scope=all', undefined, { token: B })).body.length, 0, 'B sees none of A\'s tenants')
+    assert.equal((await api.call('GET', '/dashboard', undefined, { token: B })).body.occupancy.total, 1)
+  })
+  test("B cannot select A's property, nor A theirs", async () => {
+    assert.equal((await api.call('GET', '/building', undefined, { token: B, building: 1 })).status, 403)
+    const bId = (await api.call('GET', '/buildings', undefined, { token: B })).body.buildings[0].id
+    assert.equal((await api.call('GET', '/building', undefined, { token: A, building: bId })).status, 403)
+    assert.equal((await api.call('DELETE', `/buildings/${bId}`, undefined, { token: A })).status, 404)
+  })
+  test("B cannot message or bulk-edit A's tenants", async () => {
+    const r = await api.call('POST', '/notify/tenants', { tenant_ids: [1, 2], channel: 'sms', body: 'hi' }, { token: B })
+    assert.equal(r.status, 400, 'no recipients resolved for foreign tenant ids')
+    const bulk = await api.call('PUT', '/tenants/bulk', { ids: [1, 2], rent: { mode: 'set', value: 1 } }, { token: B }); ok(bulk)
+    assert.equal(bulk.body.tenants, 0, 'foreign tenants untouched')
+    assert.equal((await unitByLabel('G1')).rent, 25000)
+  })
+})
+
+describe('building, statuses and dashboard', () => {
+  test('seed shows green / yellow / red / grey units', async () => {
+    const st = (l: string) => unitByLabel(l).then((u) => u.status)
+    assert.equal(await st('G1'), 'occupied_paid')
+    assert.equal(await st('A2'), 'occupied_billed')
+    assert.equal(await st('A3'), 'occupied_overdue')
+    assert.equal(await st('G3'), 'vacant')
+  })
+  test('dashboard numbers are consistent', async () => {
+    const d = (await api.call('GET', '/dashboard', undefined, { token: A })).body
+    assert.equal(d.occupancy.total, 16); assert.equal(d.occupancy.occupied, 13)
+    assert.equal(d.arrears_units, d.overdue.length)
+    assert.deepEqual(d.overdue.map((o: any) => o.amount), [...d.overdue.map((o: any) => o.amount)].sort((a, b) => b - a), 'overdue sorted by amount')
+    assert.ok(d.overdue.every((o: any) => o.days_overdue > 0))
+    assert.equal(d.trend.length, 6)
+    const sum = (await api.call('GET', '/bills', undefined, { token: A })).body.reduce((s: number, b: any) => s + b.balance, 0)
+    assert.equal(Math.round(sum), Math.round(d.outstanding), 'outstanding equals the sum of bill balances')
+  })
+})
+
+describe('billing', () => {
+  test('preview prefills last readings; generate is validated and idempotent', async () => {
+    const period = nextPeriod(2)
+    const pv = (await api.call('POST', '/billing/preview', { period }, { token: A })).body
+    assert.equal(pv.rows.length, 13)
+    const metered = pv.rows.filter((r: any) => r.draft.water.mode === 'metered')
+    assert.ok(metered.every((r: any) => typeof r.draft.water.prev === 'number'), 'previous reading comes from the last bill')
+    const drafts = pv.rows.map((r: any) => { const d = structuredClone(r.draft); if (d.water.mode === 'metered') d.water.curr = d.water.prev + 10; if (d.electricity.mode === 'metered') d.electricity.curr = d.electricity.prev + 100; return d })
+    const bad = structuredClone(drafts); const m = bad.find((d: any) => d.water.mode === 'metered'); m.water.curr = m.water.prev - 1
+    const rej = await api.call('POST', '/billing/generate', { period, issue_date: pv.issue_date, due_date: pv.due_date, drafts: bad }, { token: A })
+    assert.equal(rej.status, 400); assert.match(rej.body.error, /lower than previous/)
+    assert.equal((await api.call('GET', `/bills?period=${period}`, undefined, { token: A })).body.length, 0, 'a failed batch creates nothing')
+    assert.equal((await api.call('POST', '/billing/generate', { period, issue_date: '2026-12-10', due_date: '2026-12-01', drafts }, { token: A })).status, 400, 'due before issue')
+    const gen = await api.call('POST', '/billing/generate', { period, issue_date: pv.issue_date, due_date: pv.due_date, drafts, notify: 'both' }, { token: A }); ok(gen)
+    assert.equal(gen.body.created, 13)
+    assert.ok(gen.body.notices.length >= 13, 'notifications attempted')
+    const again = (await api.call('POST', '/billing/generate', { period, issue_date: pv.issue_date, due_date: pv.due_date, drafts }, { token: A })).body
+    assert.equal(again.created, 0); assert.equal(again.skipped.length, 13)
+  })
+  test('bill maths: readings × rate, flat, token, custom lines', async () => {
+    const u = await unitByLabel('G4') // bedsitter: flat water + token electricity
+    const period = nextPeriod(3)
+    const r = await api.call('POST', `/units/${u.id}/bills`, { period, issue_date: iso(today), due_date: iso(new Date(today.getTime() + 7 * 864e5)), draft: {
+      unit_id: u.id, rent: 7500, water: { mode: 'flat', flat: 400 }, electricity: { mode: 'token', flat: 1000 }, custom: [{ description: 'Garbage', amount: 300 }, { description: '', amount: 50 }],
+    } }, { token: A }); ok(r)
+    assert.equal(r.body.total, 9200)
+    const bill = (await api.call('GET', `/bills/${r.body.id}`, undefined, { token: A })).body
+    assert.deepEqual(bill.items.map((i: any) => i.kind), ['rent', 'water', 'electricity', 'custom'])
+    const m = await unitByLabel('A1')
+    const r2 = await api.call('POST', `/units/${m.id}/bills`, { period: nextPeriod(4), issue_date: iso(today), due_date: iso(new Date(today.getTime() + 864e5 * 9)), draft: {
+      unit_id: m.id, rent: 15000, water: { mode: 'metered', prev: 100, curr: 112.5, rate: 150 }, electricity: { mode: 'metered', prev: 1000, curr: 1100, rate: 28 }, custom: [] } }, { token: A }); ok(r2)
+    assert.equal(r2.body.total, 15000 + 1875 + 2800)
+    assert.equal((await api.call('POST', `/units/${m.id}/bills`, { period: nextPeriod(5), issue_date: iso(today), due_date: iso(today), draft: { unit_id: m.id, rent: 0, water: { mode: 'none' }, electricity: { mode: 'none' }, custom: [] } }, { token: A })).status, 400, 'empty bill rejected')
+  })
+  test('PDF is a real PDF with the landlord details', async () => {
+    const r = await api.call('GET', '/bills/1/pdf', undefined, { token: A })
+    assert.equal(r.status, 200); assert.match(r.type ?? '', /pdf/)
+    assert.equal(new TextDecoder().decode(r.raw!.slice(0, 5)), '%PDF-')
+    assert.ok(r.raw!.length > 1500)
+  })
+  test('bills cannot be deleted once paid', async () => {
+    const paid = (await api.call('GET', '/bills?status=paid', undefined, { token: A })).body[0]
+    assert.equal((await api.call('DELETE', `/bills/${paid.id}`, undefined, { token: A })).status, 409)
+  })
+})
+
+describe('payments and unit colour', () => {
+  test('validation: amounts, M-Pesa code format, duplicates', async () => {
+    const u = await unitByLabel('A3')
+    assert.equal((await api.call('POST', '/payments', { unit_id: u.id, amount: -5, method: 'cash' }, { token: A })).status, 400)
+    assert.equal((await api.call('POST', '/payments', { unit_id: u.id, amount: 0, method: 'cash' }, { token: A })).status, 400)
+    assert.equal((await api.call('POST', '/payments', { unit_id: u.id, amount: 10, method: 'mpesa', reference: 'abc' }, { token: A })).status, 400)
+    assert.equal((await api.call('POST', '/payments', { unit_id: u.id, amount: 10, method: 'cash', paid_at: 'yesterday' }, { token: A })).status, 400)
+  })
+  test('paying an overdue unit in full turns it green; credit carries to next bill', async () => {
+    const u = await unitByLabel('A3')
+    assert.equal(u.status, 'occupied_overdue')
+    const part = await api.call('POST', '/payments', { unit_id: u.id, amount: 1000, method: 'mpesa', reference: 'sab1c2d3e4' }, { token: A }); ok(part)
+    let d = (await api.call('GET', `/units/${u.id}`, undefined, { token: A })).body
+    assert.equal(d.summary.status, 'occupied_overdue'); assert.equal(Math.round(d.summary.balance), Math.round(u.balance - 1000))
+    assert.equal((await api.call('POST', '/payments', { unit_id: u.id, amount: 5, method: 'mpesa', reference: 'SAB1C2D3E4' }, { token: A })).status, 409, 'duplicate code (case-insensitive input)')
+    const owed = d.summary.balance
+    ok(await api.call('POST', '/payments', { unit_id: u.id, amount: owed + 500, method: 'bank', reference: 'BNK1' }, { token: A }), 'overpay')
+    d = (await api.call('GET', `/units/${u.id}`, undefined, { token: A })).body
+    assert.equal(d.summary.status, 'occupied_paid'); assert.equal(d.summary.balance, 0); assert.equal(d.summary.credit, 500)
+    // oldest bill was settled first
+    const oldest = d.bills.at(-1); assert.equal(oldest.status, 'paid')
+    // next bill absorbs the credit
+    ok(await api.call('POST', `/units/${u.id}/bills`, { period: '2027-06', issue_date: iso(today), due_date: iso(new Date(today.getTime() + 864e5 * 10)), draft: { unit_id: u.id, rent: 2000, water: { mode: 'none' }, electricity: { mode: 'none' }, custom: [] } }, { token: A }))
+    d = (await api.call('GET', `/units/${u.id}`, undefined, { token: A })).body
+    assert.equal(d.summary.credit, 0); assert.equal(d.summary.balance, 1500)
+  })
+  test('partial payment on a not-yet-due bill is yellow; removing a payment restores the balance', async () => {
+    const u = await unitByLabel('A2')
+    const before = u.balance
+    const p = await api.call('POST', '/payments', { unit_id: u.id, amount: 500, method: 'cash' }, { token: A }); ok(p)
+    assert.equal((await unitByLabel('A2')).status, 'occupied_billed')
+    ok(await api.call('DELETE', `/payments/${p.body.ids[0]}`, undefined, { token: A }))
+    assert.equal((await unitByLabel('A2')).balance, before)
+  })
+})
+
+describe('tenants and move-out', () => {
+  test('assign to a vacant unit; cannot double-assign; lease dates validated', async () => {
+    const u = await unitByLabel('A4')
+    assert.equal((await api.call('POST', `/units/${u.id}/lease`, { tenant: { name: 'New Tenant', phone: '0711000000' }, start_date: '2026-12-01', end_date: '2026-01-01', monthly_rent: 1, deposit: 0 }, { token: A })).status, 400)
+    ok(await api.call('POST', `/units/${u.id}/lease`, { tenant: { name: 'New Tenant', phone: '0711000000', email: 'new@example.test' }, start_date: '2026-12-01', end_date: '2027-12-01', monthly_rent: 15000, deposit: 15000 }, { token: A }))
+    assert.equal((await unitByLabel('A4')).status, 'occupied_paid')
+    assert.equal((await api.call('POST', `/units/${u.id}/lease`, { tenant: { name: 'Second' }, start_date: '2026-12-01', monthly_rent: 1, deposit: 0 }, { token: A })).status, 409)
+  })
+  test('move-out: deposit maths validated, deductions clear the balance, unit turns grey', async () => {
+    const u = await unitByLabel('G2') // overdue shop, deposit 32000
+    const d = (await api.call('GET', `/units/${u.id}`, undefined, { token: A })).body
+    const lid = d.lease.id
+    assert.equal((await api.call('POST', `/leases/${lid}/move-out`, { deposit_refunded: 30000, deposit_deductions: 5000 }, { token: A })).status, 400, 'refund + deductions > deposit')
+    const out = await api.call('POST', `/leases/${lid}/move-out`, { deposit_refunded: 0, deposit_deductions: 32000, apply_deductions_to_balance: true, note: 'arrears' }, { token: A }); ok(out)
+    assert.ok(out.body.applied_to_balance > 0)
+    assert.equal((await unitByLabel('G2')).status, 'vacant')
+    assert.equal((await api.call('POST', `/leases/${lid}/move-out`, { deposit_refunded: 0, deposit_deductions: 0 }, { token: A })).status, 404, 'cannot end the same lease twice')
+    assert.equal((await api.call('POST', `/units/${u.id}/bills`, { period: '2027-07', issue_date: '2027-07-01', due_date: '2027-07-05', draft: { unit_id: u.id, rent: 1, water: { mode: 'none' }, electricity: { mode: 'none' }, custom: [] } }, { token: A })).status, 400, 'cannot bill a vacant unit')
+  })
+})
+
+describe('tenant groups and bulk edit', () => {
+  test('create group, bulk assign, filter by listing, bulk rent change', async () => {
+    const g = (await api.call('POST', '/tenant-groups', { name: 'Test group', color: '#123456' }, { token: A })).body
+    assert.equal((await api.call('POST', '/tenant-groups', { name: '', color: '#123456' }, { token: A })).status, 400)
+    assert.equal((await api.call('POST', '/tenant-groups', { name: 'x', color: 'red' }, { token: A })).status, 400)
+    const tenants = (await api.call('GET', '/tenants', undefined, { token: A })).body.filter((t: any) => t.unit_label === 'G1' || t.unit_label === 'A1')
+    const ids = tenants.map((t: any) => t.id)
+    const before = tenants.map((t: any) => t.monthly_rent)
+    const r = await api.call('PUT', '/tenants/bulk', { ids, set_group: true, group_id: g.id, rent: { mode: 'percent', value: 10 }, lease_end: '2030-01-31' }, { token: A }); ok(r)
+    assert.equal(r.body.tenants, 2)
+    const after = (await api.call('GET', '/tenants', undefined, { token: A })).body.filter((t: any) => ids.includes(t.id))
+    assert.ok(after.every((t: any) => t.group_name === 'Test group' && t.end_date === '2030-01-31'))
+    after.forEach((t: any, i: number) => assert.equal(t.monthly_rent, Math.round(before[tenants.findIndex((x: any) => x.id === t.id)] * 1.1 * 100) / 100))
+    assert.equal((await api.call('PUT', '/tenants/bulk', { ids, set_group: true, group_id: 99999 }, { token: A })).status, 400, 'unknown group')
+    assert.equal((await api.call('PUT', '/tenants/bulk', { ids, rent: { mode: 'percent', value: -100 } }, { token: A })).status, 400)
+    ok(await api.call('DELETE', `/tenant-groups/${g.id}`, undefined, { token: A }))
+    assert.ok((await api.call('GET', '/tenants', undefined, { token: A })).body.filter((t: any) => ids.includes(t.id)).every((t: any) => t.group_id === null), 'deleting a group ungroups its tenants')
+  })
+  test('tenants with lease history cannot be deleted; unassigned ones can', async () => {
+    const t = (await api.call('GET', '/tenants', undefined, { token: A })).body.find((x: any) => x.unit_label === 'A1')
+    assert.equal((await api.call('DELETE', `/tenants/${t.id}`, undefined, { token: A })).status, 409)
+    const fresh = (await api.call('POST', '/tenants', { name: 'Walk-in' }, { token: A })).body
+    ok(await api.call('DELETE', `/tenants/${fresh.id}`, undefined, { token: A }))
+  })
+})
+
+describe('notifications', () => {
+  test('preview, send and log; missing contacts are skipped; custom text required', async () => {
+    const pv = await api.call('POST', '/notify/bills', { overdue: true, channel: 'both', kind: 'reminder', dry_run: true }, { token: A }); ok(pv)
+    assert.ok(pv.body.recipients > 0); assert.match(pv.body.samples[0].text, /overdue/)
+    assert.equal((await api.call('POST', '/notify/bills', { overdue: true, channel: 'sms', kind: 'custom', body: '  ' }, { token: A })).status, 400)
+    api.sql.prepare("UPDATE tenants SET phone = NULL WHERE name = 'Mercy Wambui'").run()
+    const sent = (await api.call('POST', '/notify/bills', { overdue: true, channel: 'sms', kind: 'custom', body: 'Hi {first}: {unit} owes {balance}', dry_run: false }, { token: A })).body
+    assert.ok(sent.simulated > 0 && sent.skipped >= 1, `simulated=${sent.simulated} skipped=${sent.skipped}`)
+    const log = (await api.call('GET', '/messages', undefined, { token: A })).body
+    assert.ok(log.length >= sent.simulated); assert.ok(log.some((m: any) => /owes KES/.test(m.body)), 'placeholders rendered')
+    const t = await api.call('POST', '/notify/tenants', { tenant_ids: [1, 2, 3], channel: 'email', body: 'Water off Friday, {name}', dry_run: false }, { token: A }); ok(t)
+    assert.equal(t.body.simulated, 3)
+  })
+  test('one reminder per tenant even with several overdue bills', async () => {
+    const r = (await api.call('POST', '/notify/bills', { overdue: true, channel: 'sms', kind: 'reminder', dry_run: true }, { token: A })).body
+    const dash = (await api.call('GET', '/dashboard', undefined, { token: A })).body
+    assert.equal(r.recipients, dash.overdue.length)
+  })
+})
+
+describe('properties', () => {
+  test('create, switch, isolate data, guard deletion', async () => {
+    const created = await api.call('POST', '/buildings', { name: 'Coast Villas', location: 'Diani', floors: 2, per_floor: 3, copy_from_current: true }, { token: A }); ok(created)
+    const id = created.body.id
+    const units = (await api.call('GET', '/building', undefined, { token: A, building: id })).body
+    assert.equal(units.units.length, 6); assert.equal(units.building.location, 'Diani'); assert.equal(units.building.water_rate, 150, 'copied settings')
+    assert.equal((await api.call('GET', '/dashboard', undefined, { token: A, building: id })).body.occupancy.occupied, 0)
+    ok(await api.call('PUT', '/building', { ...units.building, water_rate: 99, electricity_rate: 10, mpesa_enabled: !!units.building.mpesa_enabled }, { token: A, building: id }))
+    assert.equal((await api.call('GET', '/building', undefined, { token: A, building: 1 })).body.building.water_rate, 150, 'other property unaffected')
+    const list = (await api.call('GET', '/buildings', undefined, { token: A })).body.buildings
+    assert.ok(list.some((b: any) => b.name === 'Coast Villas'))
+    ok(await api.call('DELETE', `/buildings/${id}`, undefined, { token: A }))
+    assert.equal((await api.call('DELETE', '/buildings/1', undefined, { token: A })).status, 409, 'property with history is protected')
+    assert.equal((await api.call('DELETE', `/buildings/${(await api.call('GET', '/buildings', undefined, { token: B })).body.buildings[0].id}`, undefined, { token: B })).status, 409, 'last property is protected')
+  })
+  test('same unit label can exist in two properties', async () => {
+    const p2 = (await api.call('POST', '/buildings', { name: 'Dup test', floors: 1, per_floor: 1 }, { token: A })).body.id
+    assert.equal((await unitByLabel('G1', p2)).label, 'G1')
+    ok(await api.call('DELETE', `/buildings/${p2}`, undefined, { token: A }))
+  })
+})
+
+describe('plot design, layout and adding units', () => {
+  const design = { template: 'wings', preset: 'courtyard', sides: { N: true, E: true, S: true, W: true }, palette: 'brick', balconies: true, roofFeatures: true, wall: true, garden: true, gate: 'S', extra: 0 }
+  test('design is validated and persisted', async () => {
+    ok(await api.call('PUT', '/building/design', { design }, { token: A }))
+    assert.equal(JSON.parse((await api.call('GET', '/building', undefined, { token: A })).body.building.design).preset, 'courtyard')
+    assert.equal((await api.call('PUT', '/building/design', { design: { ...design, sides: { N: false, E: false, S: false, W: false } } }, { token: A })).status, 400)
+    assert.equal((await api.call('PUT', '/building/design', { design: { ...design, palette: 'neon' } }, { token: A })).status, 400)
+    assert.equal((await api.call('PUT', '/building/design', { design: { ...design, template: 'blueprint', blueprint: null } }, { token: A })).status, 400)
+    ok(await api.call('PUT', '/building/design', { design: { ...design, template: 'blueprint', blueprint: { w: 10, h: 10, walls: [[0, 0, 10, 1]], rooms: [{ id: 0, rects: [[1, 1, 4, 4]], cx: 3, cy: 3, area: 16, slot: 0 }] } } }, { token: A }))
+  })
+  test('add apartments & shops with sensible labels; delete only when unused', async () => {
+    const r = await api.call('POST', '/units', { kind: 'shop', count: 2, floor: 0 }, { token: A }); ok(r)
+    assert.deepEqual(r.body.created, ['G5', 'G6'])
+    const top = await api.call('POST', '/units', { kind: 'apartment', count: 2, floor: 4, type: '2BR', wing: 'E' }, { token: A }); ok(top)
+    assert.equal(top.body.units.filter((u: any) => u.floor === 4).length, 2)
+    assert.equal((await api.call('POST', '/units', { kind: 'apartment', count: 0, floor: 1 }, { token: A })).status, 400)
+    const g5 = await unitByLabel('G5')
+    ok(await api.call('DELETE', `/units/${g5.id}`, undefined, { token: A }))
+    const g1 = await unitByLabel('G1')
+    assert.equal((await api.call('DELETE', `/units/${g1.id}`, undefined, { token: A })).status, 409)
+  })
+  test('layout editor keeps units with history and rejects duplicates', async () => {
+    const dup = await api.call('PUT', '/building/layout', { floors: [['A1', 'a1']] }, { token: A }); assert.equal(dup.status, 400)
+    const drop = await api.call('PUT', '/building/layout', { floors: [['G1']] }, { token: A }); assert.equal(drop.status, 409); assert.match(drop.body.error, /history/)
+  })
+})
+
+describe('photos', () => {
+  const png = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'))
+  test('upload, cover, delete; non-images rejected; other landlords blocked', async () => {
+    const u = await unitByLabel('A4')
+    assert.equal((await api.upload(`/units/${u.id}/photos`, [{ name: 'x.txt', type: 'text/plain', bytes: new TextEncoder().encode('hello') }], A)).status, 400)
+    assert.equal((await api.upload(`/units/${u.id}/photos`, [{ name: 'a.png', type: 'image/png', bytes: png }], B)).status, 404)
+    const up = await api.upload(`/units/${u.id}/photos`, [{ name: 'a.png', type: 'image/png', bytes: png }, { name: 'b.png', type: 'image/png', bytes: png }], A)
+    assert.equal(up.status, 200); assert.equal(up.body.photos.length, 4, '2 seeded + 2 uploaded')
+    const second = up.body.photos[2]
+    const made = await api.call('PATCH', `/photos/${second.id}`, { is_cover: true }, { token: A }); ok(made)
+    assert.equal(made.body.photos.filter((p: any) => p.is_cover).length, 1); assert.equal(made.body.photos[0].id, second.id)
+    assert.equal((await api.call('DELETE', `/photos/${second.id}`, undefined, { token: B })).status, 404)
+    const del = await api.call('DELETE', `/photos/${second.id}`, undefined, { token: A }); ok(del)
+    assert.equal(del.body.photos.filter((p: any) => p.is_cover).length, 1, 'a new cover is promoted')
+  })
+})
+
+describe('settings', () => {
+  test('building settings validate due day and rates', async () => {
+    const b = (await api.call('GET', '/building', undefined, { token: A })).body.building
+    const base = { ...b, mpesa_enabled: !!b.mpesa_enabled }
+    assert.equal((await api.call('PUT', '/building', { ...base, due_day: 31 }, { token: A })).status, 400)
+    assert.equal((await api.call('PUT', '/building', { ...base, water_rate: -1 }, { token: A })).status, 400)
+    ok(await api.call('PUT', '/building', { ...base, due_day: 7 }, { token: A }))
+  })
+})

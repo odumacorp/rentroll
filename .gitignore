@@ -1,0 +1,9 @@
+node_modules
+dist
+server/data
+server/uploads
+.env
+*.log
+.DS_Store
+dist-demo
+test/.harness-demo.mjs

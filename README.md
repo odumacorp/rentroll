@@ -1,0 +1,83 @@
+# RentRoll — by Oduma Corp
+
+**Live demo:** https://odumacorp.github.io/rentroll/ (runs in your browser with made-up data; sign in with `demo@rentroll.test` / `demo1234`).
+
+RentRoll — landlord building manager
+
+A visual rent manager for a multi-unit building. The home screen is an interactive **3D model** (or flat floor plan) of the building where every unit is colour-coded; next to it is the **arrears list**.
+
+| Colour | Meaning |
+|---|---|
+| Green | occupied, fully paid |
+| Yellow | occupied, bill issued, not yet due |
+| Red | occupied, overdue balance |
+| Grey | vacant |
+
+## Run it
+
+```bash
+npm install
+npm run dev          # API on :4000, web app on http://localhost:5173
+```
+
+The first start creates a SQLite database in `server/data/` and loads **demo data** (16 units, 4 floors, a mix of paid / billed / overdue / vacant units, sample photos).
+
+Sign in with **`demo@rentroll.test` / `demo1234`** (change it under Settings → Change password).
+
+Production-style run (one process, serves the built app): `npm start` → http://localhost:4000.
+Reset the demo data any time with `npm run seed` (this wipes the database).
+
+## What's in it
+
+- **Building view** — 3D (react-three-fiber: orbit / zoom / click) with a 2D floor-plan toggle. 3D is skipped automatically on devices without WebGL, and defaults to floor plans on phones.
+- **Plot designer** (Building → *Design plot*) — pick a 3D style for the same units: *Classic blocks* (the original), *Courtyard · 4 sides* (brick-and-white wings, balconies, shop fronts, open parking, lift tower and roof frame, compound wall with gate, garden), U-shape, L-shape, twin blocks, single block. Choose which sides of the plot have buildings, the gate side, palette and finishes. The model auto-rotates and has Front/Right/Back/Left/Top buttons.
+- **Blueprint upload** — upload a floor-plan image (dark walls on light paper; PNG/JPG). The browser traces the walls, extrudes them in 3D, detects enclosed rooms and maps them to units (tap a room to reassign it or mark it a common area). The plan repeats on every floor. Not supported: PDF/CAD files.
+- **Add apartments & shops** — in the designer: add one or many to any floor (or a new floor), optionally pinned to a wing. Empty units can be deleted from their Edit screen.
+- **Multiple properties** — add as many as you like (each with its own location, address, currency, rates, due day, payment instructions, M-Pesa details, layout and 3D style). Switch from the selector in the top bar; the **Properties** tab shows every property side by side (units, occupancy, outstanding, arrears). The demo has two: Nairobi and Mombasa.
+- **Notifications** — send a bill notice, an overdue reminder or a custom message (with `{first}`, `{unit}`, `{balance}`, `{due}`… placeholders) to selected bills, to everyone overdue in one tap (*Send reminders* on the arrears list), or to selected tenants. Always previewed first; per-recipient results; full *Sent messages* log. Reminders for several overdue bills go out as one message per tenant.
+- **Tenant management** — search, filter (group, status, lease ending), sort any column, group the list (by group, status, unit type, property), shift-click multi-select, bulk move to a group, bulk edit lease end / rent (set or ±%), bulk message, CSV export, and custom colour-coded **tenant groups**.
+- **Unit panel** — status, cover photo + gallery uploads (interiors, meters), tenant, lease, deposit, balance, bill & payment history; quick actions: issue bill, record payment, move out / mark vacant, assign tenant.
+- **Billing** — rent + water + electricity + custom lines. Water/electricity from meter readings × rate (previous reading is prefilled from the last bill), a flat amount, or a prepaid-token top-up. *Generate bills for all occupied units* shows an editable preview first. PDF per bill, SMS/email send.
+- **Payments** — cash, bank, and M-Pesa (transaction code required, duplicates rejected). Payments go to a chosen bill or the oldest bills first; overpayments are kept as credit and absorbed by the next bill.
+- **Move-out** — ends the lease, records deposit deductions/refund, optionally applies deductions to unpaid bills, and marks the unit vacant.
+- **Dashboard** — occupancy, expected rent, collected, outstanding, units in arrears, overdue list (sorted by amount, with days overdue), 6-month billed vs collected.
+- **Settings** — landlord details and payment instructions (printed on bills), due day, utility rates, M-Pesa shortcode, **building layout** (floors, units per floor, unit labels), password.
+
+## Optional integrations (all off by default)
+
+See `.env.example`. The server reads plain environment variables.
+
+| Feature | Variables |
+|---|---|
+| M-Pesa STK push + automatic reconciliation (Daraja) | `DARAJA_ENV`, `DARAJA_CONSUMER_KEY`, `DARAJA_CONSUMER_SECRET`, `DARAJA_SHORTCODE`, `DARAJA_PASSKEY`, `PUBLIC_URL`, `DARAJA_CALLBACK_SECRET` |
+| SMS (Africa's Talking) | `AT_USERNAME`, `AT_API_KEY`, `AT_SENDER` |
+| Email (SMTP) | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` |
+
+Without credentials, "Send SMS/Email" is **simulated** (logged in the `messages` table, labelled "demo" in the UI) and manual M-Pesa codes still work. Daraja needs a public HTTPS `PUBLIC_URL` so Safaricom can call `POST /api/mpesa/callback/<secret>`.
+
+Also: `JWT_SECRET` (otherwise generated once into `server/data/.jwt-secret`), `PORT`, `DATA_DIR`, `UPLOAD_DIR`.
+
+## Stack & design notes
+
+- **Client:** React 19, Vite, TypeScript, react-three-fiber + drei, TanStack Query. Plain CSS, mobile-first (bottom tab bar and bottom-sheet unit panel on phones).
+- **Server:** Express + TypeScript, `better-sqlite3`, JWT login (bcrypt, login throttling), zod validation, pdfkit for bills, multer for photos.
+- **Database:** SQLite for a zero-setup demo. The schema (`server/src/db.ts`) is plain SQL and every record hangs off `landlords → buildings → units`, so more buildings / landlords are just more rows — every API query is already scoped by the signed-in landlord's building (`X-Building-Id` is checked for ownership). Moving to Postgres means swapping the driver in `db.ts`; the queries are standard SQL apart from `datetime('now')` defaults and `INSERT … lastInsertRowid`.
+- **Status is derived, never stored:** a unit's colour and every balance are computed from bills and payments, so recording a payment updates the colour everywhere immediately.
+- **Photos** are stored on disk in `server/uploads` under random filenames (served without auth so `<img>` works). For production put them in S3-style storage.
+
+## Layout
+
+```
+server/src  db.ts (schema) · domain.ts (billing + status logic) · routes/* · pdf.ts · mpesa.ts · notify.ts · seed.ts
+client/src  App.tsx · components/{Building3D,FloorPlan2D,Home,UnitPanel,BillForms,UnitForms,Pages}.tsx
+```
+
+`npm run typecheck` checks both packages.
+
+## Tests and the online demo
+
+- `npx tsx --test test/mvp.test.ts` runs 28 end-to-end checks against the real API (sign-in, landlord isolation, billing maths, payments, move-out, groups, notifications, properties, plot designer, photos).
+- `node test/build-demo-harness.mjs && TEST_TARGET=demo npx tsx --test test/mvp.test.ts` runs the same checks against the in-browser demo backend.
+- `npm run build:demo -w client` builds the GitHub Pages demo: the same Express routes and SQL run in the page on sql.js (SQLite as WebAssembly). Pushing to `main` redeploys it via `.github/workflows/pages.yml`.
+
+© Oduma Corp

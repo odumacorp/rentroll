@@ -1,0 +1,76 @@
+import { useEffect, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { api, getBuildingId, getToken, setBuildingId } from './api'
+import type { BuildingResponse, PropertyRow } from './types'
+import { Home } from './components/Home'
+import { Login } from './components/Login'
+import { BillsPage, SettingsPage, signOut } from './components/Pages'
+import { PropertiesPage } from './components/Properties'
+import { TenantsPage } from './components/Tenants'
+import { UnitPanel } from './components/UnitPanel'
+
+type Tab = 'home' | 'bills' | 'tenants' | 'properties' | 'settings'
+const TABS: [Tab, string, string][] = [['home', 'Building', '▦'], ['bills', 'Bills', '🧾'], ['tenants', 'Tenants', '👥'], ['properties', 'Properties', '🏢'], ['settings', 'Settings', '⚙']]
+
+export default function App() {
+  const qc = useQueryClient()
+  const [authed, setAuthed] = useState(!!getToken())
+  const [tab, setTab] = useState<Tab>('home')
+  const [unitId, setUnitId] = useState<number | null>(null)
+  const [bid, setBid] = useState<string | null>(getBuildingId())
+
+  useEffect(() => {
+    const h = () => { qc.clear(); setAuthed(false); setUnitId(null) }
+    window.addEventListener('rentroll:logout', h)
+    return () => window.removeEventListener('rentroll:logout', h)
+  }, [qc])
+
+  const props = useQuery({ queryKey: ['buildings'], queryFn: () => api<{ current: number; buildings: PropertyRow[] }>('/buildings'), enabled: authed })
+  const switchTo = (id: number) => {
+    setBuildingId(id)
+    qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'buildings' })
+    qc.invalidateQueries({ queryKey: ['buildings'] })
+    setBid(String(id)); setUnitId(null); setTab('home')
+  }
+  // if the remembered property no longer exists, fall back to the server's default
+  useEffect(() => {
+    const d = props.data
+    if (d && !d.buildings.some((x) => String(x.id) === bid)) { setBuildingId(d.current); setBid(String(d.current)); qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'buildings' }) }
+  }, [props.data, bid, qc])
+  const b = useQuery({ queryKey: ['building'], queryFn: () => api<BuildingResponse>('/building'), enabled: authed })
+  useEffect(() => { document.body.classList.toggle('panel-open', unitId !== null) }, [unitId])
+
+  if (!authed) return <Login onDone={() => setAuthed(true)} />
+  const openUnit = (id: number | null) => setUnitId(id)
+
+  return (
+    <div className={'app' + (unitId ? ' with-panel' : '')}>
+      <header className="topbar">
+        <div className="brand"><span className="logo">▦</span>
+          <div className="switcher">
+            <select aria-label="Property" value={bid ?? props.data?.current ?? ''} onChange={(e) => e.target.value === 'add' ? setTab('properties') : switchTo(Number(e.target.value))}>
+              {(props.data?.buildings ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}{p.location ? ` · ${p.location}` : ''}</option>)}
+              <option value="add">⊕ All properties / add…</option>
+            </select>
+          </div>
+        </div>
+        <nav className="tabs" aria-label="Main">
+          {TABS.map(([t, label, icon]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}><span aria-hidden>{icon}</span>{label}</button>)}
+        </nav>
+      </header>
+      <main className="main" key={bid ?? 'default'}>
+        {tab === 'home' && <Home selectedId={unitId} onSelect={openUnit} />}
+        {tab === 'bills' && <BillsPage onOpenUnit={openUnit} />}
+        {tab === 'tenants' && <TenantsPage onOpenUnit={openUnit} />}
+        {tab === 'properties' && <PropertiesPage onSwitch={switchTo} />}
+        {tab === 'settings' && <SettingsPage onLogout={signOut} onPropertyDeleted={() => { const other = props.data?.buildings.find((x) => String(x.id) !== bid); qc.invalidateQueries({ queryKey: ['buildings'] }); if (other) switchTo(other.id) }} />}
+      </main>
+      {unitId !== null && (
+        <>
+          <div className="scrim" onClick={() => setUnitId(null)} />
+          <UnitPanel key={unitId} unitId={unitId} onClose={() => setUnitId(null)} />
+        </>
+      )}
+    </div>
+  )
+}
