@@ -62,13 +62,18 @@ authRouter.post('/register', wrap((req, res) => {
   res.json({ token: signToken(id), landlord: { id, name: b.name, email } })
 }))
 
-/** Creates the admin account from ADMIN_EMAIL + ADMIN_PASSWORD if it does not exist yet (the password is never stored in code). */
+/** Creates (or re-syncs the password of) the admin account from ADMIN_EMAIL + ADMIN_PASSWORD. The password is never stored in code. */
 export function ensureAdminAccount() {
   const email = (process.env.ADMIN_EMAIL ?? '').split(',')[0].trim().toLowerCase()
   const pw = process.env.ADMIN_PASSWORD
   if (!email || !pw) return
   if (pw.length < 8) { console.warn('ADMIN_PASSWORD must be at least 8 characters; admin account not created'); return }
-  if (db.prepare('SELECT 1 FROM landlords WHERE email = ?').get(email)) return
+  const existing = db.prepare('SELECT id, password_hash FROM landlords WHERE email = ?').get(email) as any
+  if (existing) {
+    // the env file is the source of truth for the admin password, so a forgotten password is fixed by editing .env and restarting
+    if (!bcrypt.compareSync(pw, existing.password_hash)) { db.prepare('UPDATE landlords SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(pw, 10), existing.id); console.log(`Admin password for ${email} synced from ADMIN_PASSWORD`) }
+    return
+  }
   createLandlord('Site admin', email, pw, 'Admin sandbox')
   console.log(`Admin account created for ${email}`)
 }
