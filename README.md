@@ -103,3 +103,7 @@ The web app is wrapped with [Capacitor](https://capacitorjs.com) (`client/androi
 - **Android APK:** `cd client && npm run app:sync`, then `cd android && JAVA_HOME=<JDK 21> ./gradlew assembleRelease`. Output: `app/build/outputs/apk/release/app-release.apk`. It is signed with the key in `.keys/` (git-ignored). **Back up `.keys/` somewhere safe**: Android only accepts updates signed with the same key, and Google Play needs it (or Play App Signing) for uploads. Download link on the site: GitHub release asset `RentRoll.apk`.
 - **iOS:** the Xcode project is in `client/ios` (Swift Package Manager, no CocoaPods). It needs a Mac with current Xcode and an Apple Developer account ($99/year) to run on devices, TestFlight or the App Store: `cd client && npm run app:sync && npx cap open ios`. Until then, iPhone users install the web app from Safari (Share → Add to Home Screen).
 - **Web install (PWA):** the site ships a manifest and service worker, so Chrome/Edge/Safari can install it too.
+
+### Viewing on iPhone with Expo Go
+
+`mobile/` is an Expo app that opens the live RentRoll site in a full-screen native web view. On a Mac: `cd mobile && npx expo start`, then scan the QR code with the iPhone camera (Expo Go installed, same Wi-Fi). To point it at your own server, start with `EXPO_PUBLIC_APP_URL=https://your-server npx expo start`.

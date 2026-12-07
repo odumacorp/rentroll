@@ -391,3 +391,6 @@ input[type=range] { padding: 0; min-height: 32px; }
 .hero-apps { display: flex; gap: 16px; margin: 4px 0 0; font-size: 14px; } .hero-apps a { color: #5eead4; text-decoration: none; } .hero-apps a:hover { text-decoration: underline; }
 .ios-steps { text-align: left; padding-left: 20px; line-height: 1.7; margin: 14px 0; }
 .l-nav { padding-top: max(14px, env(safe-area-inset-top)); }
+.brand-link { text-decoration: none; color: inherit; cursor: pointer; } .brand-link:hover b { text-decoration: underline; }
+.logo-btn { background: none; border: 0; padding: 0; cursor: pointer; display: inline-block; border-radius: 50%; line-height: 0; text-decoration: none; }
+.logo-btn:hover { opacity: .85; } .login-card .logo-btn { display: block; margin: 0 auto; }

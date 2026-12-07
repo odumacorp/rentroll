@@ -64,3 +64,10 @@ export async function openBillPdf(billId: number) {
     else window.location.href = url
   } catch (e) { win?.close(); throw e }
 }
+
+/** An admin who signed in on the public site: move that session to the admin console and go there. */
+export function adoptAdminSession(token: string) {
+  localStorage.setItem('rentroll.admin.token', token)
+  localStorage.removeItem('rentroll.token'); localStorage.removeItem('rentroll.building')
+  location.replace(`${import.meta.env.BASE_URL}admin`)
+}

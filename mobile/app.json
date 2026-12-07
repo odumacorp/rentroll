@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "RentRoll",
+    "slug": "rentroll",
+    "version": "0.1.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0b1220",
+    "ios": { "supportsTablet": true, "bundleIdentifier": "com.odumacorp.rentroll" },
+    "android": { "package": "com.odumacorp.rentroll" },
+    "extra": { "appUrl": "https://odumacorp.github.io/rentroll/" }
+  }
+}

@@ -345,6 +345,11 @@ describe('analytics tracker and admin dashboard', () => {
       assert.equal((await api.call('GET', p, undefined, { token: ADM })).status, 200, p + ' admin')
     }
     assert.equal((await api.call('POST', '/admin/links', { label: 'x1', source: 'facebook' }, { token: A })).status, 403)
+    // admins only get the admin console, never landlord data
+    for (const p of ['/building', '/buildings', '/dashboard', '/tenants', '/bills']) assert.equal((await api.call('GET', p, undefined, { token: ADM })).status, 403, p + ' blocked for admin')
+    assert.equal((await api.call('GET', '/auth/me', undefined, { token: ADM })).status, 200, 'admin can still read their own profile')
+    const lg = await api.call('POST', '/auth/login', { email: 'admin@rentroll.test', password: api.adminPassword })
+    assert.equal(lg.body.is_admin, true); assert.equal((await api.call('POST', '/auth/login', { email: 'demo@rentroll.test', password: 'demo1234' })).body.is_admin, false)
   })
   test('collection accepts valid batches without login and rejects junk', async () => {
     ok(await api.call('POST', '/track', batch()))

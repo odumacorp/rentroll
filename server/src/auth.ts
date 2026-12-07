@@ -61,3 +61,10 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction) {
   if (!l || !isAdminEmail(l.email)) return res.status(403).json({ error: 'Admins only' })
   next()
 }
+
+/** Admin accounts only use the admin console: they never touch landlord data (and landlords never touch admin data). */
+export function blockAdmin(req: Request, res: Response, next: NextFunction) {
+  const l = db.prepare('SELECT email FROM landlords WHERE id = ?').get(req.auth.landlordId) as any
+  if (l && isAdminEmail(l.email)) return res.status(403).json({ error: 'Admin accounts use the admin console at /admin' })
+  next()
+}

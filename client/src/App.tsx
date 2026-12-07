@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, getBuildingId, getToken, setBuildingId } from './api'
+import { adoptAdminSession, api, getBuildingId, getToken, setBuildingId } from './api'
 import type { BuildingResponse, PropertyRow } from './types'
 import { Home } from './components/Home'
 import { Landing } from './components/Landing'
@@ -26,7 +26,10 @@ export default function App() {
     return () => window.removeEventListener('rentroll:logout', h)
   }, [qc])
 
-  const props = useQuery({ queryKey: ['buildings'], queryFn: () => api<{ current: number; buildings: PropertyRow[] }>('/buildings'), enabled: authed })
+  // an admin account never uses the landlord app: send it to the admin console
+  const me = useQuery({ queryKey: ['me'], queryFn: () => api<{ is_admin: boolean }>('/auth/me'), enabled: authed, staleTime: 5 * 60_000 })
+  useEffect(() => { if (me.data?.is_admin) adoptAdminSession(getToken()!) }, [me.data])
+  const props = useQuery({ queryKey: ['buildings'], queryFn: () => api<{ current: number; buildings: PropertyRow[] }>('/buildings'), enabled: authed && me.data?.is_admin === false })
   const switchTo = (id: number) => {
     setBuildingId(id)
     qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'buildings' })
@@ -38,17 +41,18 @@ export default function App() {
     const d = props.data
     if (d && !d.buildings.some((x) => String(x.id) === bid)) { setBuildingId(d.current); setBid(String(d.current)); qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'buildings' }) }
   }, [props.data, bid, qc])
-  const b = useQuery({ queryKey: ['building'], queryFn: () => api<BuildingResponse>('/building'), enabled: authed })
+  const b = useQuery({ queryKey: ['building'], queryFn: () => api<BuildingResponse>('/building'), enabled: authed && me.data?.is_admin === false })
   useEffect(() => { if (authed) pageview(tab) }, [tab, authed])
   useEffect(() => { document.body.classList.toggle('panel-open', unitId !== null) }, [unitId])
 
   if (!authed) return <Landing onDone={() => setAuthed(true)} />
+  if (!me.data || me.data.is_admin) return <div className="spinner">Loading…</div>
   const openUnit = (id: number | null) => setUnitId(id)
 
   return (
     <div className={'app' + (unitId ? ' with-panel' : '')}>
       <header className="topbar">
-        <div className="brand"><span className="logo">▦</span>
+        <div className="brand"><button className="logo-btn" aria-label="Go to the building view" onClick={() => { setTab('home'); setUnitId(null); window.scrollTo({ top: 0, behavior: 'smooth' }) }}><span className="logo">▦</span></button>
           <div className="switcher">
             <select aria-label="Property" value={bid ?? props.data?.current ?? ''} onChange={(e) => e.target.value === 'add' ? setTab('properties') : switchTo(Number(e.target.value))}>
               {(props.data?.buildings ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}{p.location ? ` · ${p.location}` : ''}</option>)}

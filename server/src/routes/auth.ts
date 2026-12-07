@@ -16,7 +16,7 @@ authRouter.post('/login', wrap((req, res) => {
   const ok = bcrypt.compareSync(password, l?.password_hash ?? '$2a$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvali')
   if (!l || !ok) { noteFailure(key); throw new HttpError(401, 'Wrong email or password') }
   clearFailures(key)
-  res.json({ token: signToken(l.id), landlord: { id: l.id, name: l.name, email: l.email } })
+  res.json({ token: signToken(l.id), is_admin: isAdminEmail(l.email), landlord: { id: l.id, name: l.name, email: l.email } })
 }))
 
 authRouter.get('/me', requireAuth, wrap((req, res) => {
@@ -59,7 +59,7 @@ authRouter.post('/register', wrap((req, res) => {
   if (db.prepare('SELECT 1 FROM landlords WHERE email = ?').get(email)) throw new HttpError(409, 'An account with this email already exists. Try signing in.')
   noteFailure(key)
   const id = createLandlord(b.name, email, b.password, b.property, b.location)
-  res.json({ token: signToken(id), landlord: { id, name: b.name, email } })
+  res.json({ token: signToken(id), is_admin: isAdminEmail(email), landlord: { id, name: b.name, email } })
 }))
 
 /** Creates (or re-syncs the password of) the admin account from ADMIN_EMAIL + ADMIN_PASSWORD. The password is never stored in code. */

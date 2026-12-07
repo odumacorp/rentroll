@@ -4,7 +4,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { UPLOAD_DIR, db } from './db.js'
-import { requireAuth } from './auth.js'
+import { blockAdmin, requireAuth } from './auth.js'
 import { errorHandler } from './http.js'
 import { authRouter, ensureAdminAccount } from './routes/auth.js'
 import { buildingRouter } from './routes/building.js'
@@ -28,7 +28,8 @@ app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d', immutable: true }
 app.use('/api', mpesaCallbackRouter)
 app.use('/api/auth', authRouter)
 app.use('/api', trackRouter)
-app.use('/api', requireAuth, buildingRouter, peopleRouter, billingRouter, dashboardRouter, notifyRouter, portfolioRouter, adminRouter)
+app.use('/api', requireAuth, adminRouter)
+app.use('/api', requireAuth, blockAdmin, buildingRouter, peopleRouter, billingRouter, dashboardRouter, notifyRouter, portfolioRouter)
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }))
 
 // Production: serve the built client

@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Capacitor } from '@capacitor/core'
-import { api, setToken } from '../api'
+import { adoptAdminSession, api, setToken } from '../api'
 import { ErrorBox } from './ui'
 import { action, pageview } from '../track'
-import { LOGO, adminUrl } from '../route'
+import { BASE, LOGO, adminUrl, hasAdminSession } from '../route'
 
 type View = 'landing' | 'login' | 'signup'
 
 export const APK_URL = 'https://github.com/odumacorp/rentroll/releases/latest/download/RentRoll.apk'
-const IN_APP = Capacitor.isNativePlatform()
+const IN_APP = Capacitor.isNativePlatform() || /RentRollApp/.test(navigator.userAgent) // native shell or the Expo app
 
 function GetTheApp() {
   const [ios, setIos] = useState(false)
@@ -99,7 +99,9 @@ export function Landing({ onDone }: { onDone: () => void }) {
   const go = async (path: string, body: object) => {
     setBusy(true); setErr(null)
     try {
-      const r = await api<{ token: string }>(path, { body }); setToken(r.token)
+      const r = await api<{ token: string; is_admin?: boolean }>(path, { body })
+      if (r.is_admin) return adoptAdminSession(r.token) // admins only use the admin console
+      setToken(r.token)
       const demoLogin = (body as any).email === 'demo@rentroll.test'
       action(demoLogin ? 'demo_start' : path.endsWith('register') ? 'signup_success' : 'login_success')
       onDone()
@@ -115,7 +117,7 @@ export function Landing({ onDone }: { onDone: () => void }) {
     <div className="auth-overlay" onMouseDown={(e) => e.target === e.currentTarget && setView('landing')}>
       <form className="login-card" onSubmit={(e) => { e.preventDefault(); view === 'login' ? go('/auth/login', { email: f.email, password: f.password }) : go('/auth/register', f) }}>
         <button type="button" className="auth-x" aria-label="Close" onClick={() => setView('landing')}>×</button>
-        <img className="oduma-big" src={LOGO} alt="Oduma Corp" width="72" height="72" />
+        <button type="button" className="logo-btn" aria-label="Back to home" onClick={() => setView('landing')}><img className="oduma-big" src={LOGO} alt="Oduma Corp" width="72" height="72" /></button>
         <h1>{view === 'login' ? 'Welcome back' : 'Create your account'}</h1>
         <p className="muted">{view === 'login' ? 'Sign in to manage your buildings' : 'Free to try. Add your first property in a minute.'}</p>
         {view === 'signup' && <label className="field"><span>Your name</span><input value={f.name} onChange={set('name')} autoComplete="name" required autoFocus /></label>}
@@ -139,8 +141,8 @@ export function Landing({ onDone }: { onDone: () => void }) {
   return (
     <div className="landing">
       <header className="l-nav">
-        <div className="brand"><img className="oduma-mark" src={LOGO} alt="Oduma Corp" width="38" height="38" /><b>RentRoll</b><small>by Oduma Corp</small></div>
-        <nav><a href="#features">Features</a><a href="#how">How it works</a><button className="btn ghost light" onClick={() => open('login')}>Sign in</button><button className="btn primary" onClick={() => open('signup')}>Sign up</button></nav>
+        <a className="brand brand-link" href={BASE} aria-label="RentRoll home" onClick={(e) => { e.preventDefault(); setView('landing'); window.scrollTo({ top: 0, behavior: 'smooth' }) }}><img className="oduma-mark" src={LOGO} alt="Oduma Corp" width="38" height="38" /><b>RentRoll</b><small>by Oduma Corp</small></a>
+        <nav>{hasAdminSession() && <a className="btn primary" href={adminUrl}>← Back to admin dashboard</a>}<a href="#features">Features</a><a href="#how">How it works</a><button className="btn ghost light" onClick={() => open('login')}>Sign in</button><button className="btn primary" onClick={() => open('signup')}>Sign up</button></nav>
       </header>
 
       <section className="l-hero">
