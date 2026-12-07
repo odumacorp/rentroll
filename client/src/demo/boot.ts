@@ -23,18 +23,22 @@ function inlineUploads(text: string) {
 
 export async function startDemo(init?: () => Promise<any>) {
   g.__SQLJS = await (init ? init() : import('sql.js/dist/sql-wasm.wasm?url').then((m) => (initSqlJs as any)({ locateFile: () => m.default })))
-  const [{ requireAuth }, { errorHandler }, { authRouter }, { buildingRouter }, { peopleRouter }, billing, { dashboardRouter }, { notifyRouter }, { portfolioRouter }, { db }, { seed }] = await Promise.all([
+  const [{ requireAuth }, { errorHandler }, { authRouter, createLandlord }, { buildingRouter }, { peopleRouter }, billing, { dashboardRouter }, { notifyRouter }, { portfolioRouter }, { adminRouter, trackRouter }, { db }, { seed }] = await Promise.all([
     import('../../../server/src/auth'), import('../../../server/src/http'), import('../../../server/src/routes/auth'), import('../../../server/src/routes/building'),
     import('../../../server/src/routes/people'), import('../../../server/src/routes/billing'), import('../../../server/src/routes/dashboard'), import('../../../server/src/routes/notify'),
-    import('../../../server/src/routes/portfolio'), import('../../../server/src/db'), import('../../../server/src/seed'),
+    import('../../../server/src/routes/portfolio'), import('../../../server/src/routes/analytics'), import('../../../server/src/db'), import('../../../server/src/seed'),
   ])
   if (!db.prepare('SELECT 1 FROM landlords LIMIT 1').get()) seed()
+  // in the online preview the site owner's dashboard is a built-in account (data stays in this browser)
+  g.process.env.ADMIN_EMAIL = 'admin@rentroll.test'
+  if (!db.prepare('SELECT 1 FROM landlords WHERE email = ?').get('admin@rentroll.test')) createLandlord('Oduma Corp Admin', 'admin@rentroll.test', 'admin1234', 'Admin sandbox', 'Nairobi')
   g.__demoDb = db
 
   const chains: { prefix: string; handlers: any[] }[] = [
     { prefix: '/auth', handlers: [authRouter] },
     { prefix: '', handlers: [billing.mpesaCallbackRouter] },
-    { prefix: '', handlers: [requireAuth, buildingRouter, peopleRouter, billing.billingRouter, dashboardRouter, notifyRouter, portfolioRouter] },
+    { prefix: '', handlers: [trackRouter] },
+    { prefix: '', handlers: [requireAuth, buildingRouter, peopleRouter, billing.billingRouter, dashboardRouter, notifyRouter, portfolioRouter, adminRouter] },
   ]
 
   const realFetch = window.fetch.bind(window)

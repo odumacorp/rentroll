@@ -170,6 +170,23 @@ db.exec(`CREATE TABLE IF NOT EXISTS tenant_groups (
   color TEXT NOT NULL DEFAULT '#64748b'
 )`)
 
+// product analytics (privacy-light: random visitor ids, no names, emails or typed values)
+db.exec(`
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts TEXT NOT NULL DEFAULT (datetime('now')),
+  visitor TEXT NOT NULL, session TEXT NOT NULL,
+  type TEXT NOT NULL,            -- pageview | click | action | error | api_error | perf
+  name TEXT, path TEXT, campaign TEXT, source TEXT, device TEXT, browser TEXT, props TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
+CREATE INDEX IF NOT EXISTS idx_events_type_ts ON events(type, ts);
+CREATE TABLE IF NOT EXISTS campaign_links (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL UNIQUE, label TEXT NOT NULL, source TEXT NOT NULL, medium TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);`)
+
 // light migrations for databases created before these columns existed
 const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as any[]).map((c) => c.name)
 if (!cols('buildings').includes('design')) db.exec('ALTER TABLE buildings ADD COLUMN design TEXT')

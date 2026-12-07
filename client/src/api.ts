@@ -8,7 +8,10 @@ export const setBuildingId = (id: number | string | null) => (id == null ? local
 
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message) } }
 
-async function handle(res: Response) {
+import { trackApi } from './track'
+
+async function handle(res: Response, method = 'GET', path = '') {
+  trackApi(method, path, res.status)
   if (res.ok) return res
   let msg = res.statusText
   try { msg = (await res.json()).error ?? msg } catch { /* not json */ }
@@ -19,14 +22,15 @@ async function handle(res: Response) {
 const headers = (json = true): HeadersInit => ({ ...(json ? { 'Content-Type': 'application/json' } : {}), ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}), ...(getBuildingId() ? { 'X-Building-Id': getBuildingId()! } : {}) })
 
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
-  const res = await handle(await fetch('/api' + path, { method: opts.method ?? (opts.body ? 'POST' : 'GET'), headers: headers(), body: opts.body ? JSON.stringify(opts.body) : undefined }))
+  const method = opts.method ?? (opts.body ? 'POST' : 'GET')
+  const res = await handle(await fetch('/api' + path, { method, headers: headers(), body: opts.body ? JSON.stringify(opts.body) : undefined }).catch((e) => { trackApi(method, path, 0); throw e }), method, path)
   return res.json()
 }
 
 export async function uploadPhotos(unitId: number, files: FileList | File[]) {
   const fd = new FormData()
   Array.from(files).forEach((f) => fd.append('photos', f))
-  const res = await handle(await fetch(`/api/units/${unitId}/photos`, { method: 'POST', headers: headers(false), body: fd }))
+  const res = await handle(await fetch(`/api/units/${unitId}/photos`, { method: 'POST', headers: headers(false), body: fd }), 'POST', `/units/${unitId}/photos`)
   return res.json()
 }
 

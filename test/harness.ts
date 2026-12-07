@@ -20,7 +20,7 @@ export async function setup(): Promise<Api> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rentroll-test-'))
   const port = 4100 + Math.floor(Math.random() * 500)
   const child: ChildProcess = spawn('npx', ['tsx', 'src/index.ts'], {
-    cwd: path.join(root, 'server'), env: { ...process.env, PORT: String(port), DATA_DIR: dir, UPLOAD_DIR: path.join(dir, 'uploads') }, stdio: 'ignore',
+    cwd: path.join(root, 'server'), env: { ...process.env, ADMIN_EMAIL: 'admin@rentroll.test', PORT: String(port), DATA_DIR: dir, UPLOAD_DIR: path.join(dir, 'uploads') }, stdio: 'ignore',
   })
   const base = `http://localhost:${port}`
   for (let i = 0; i < 80; i++) {

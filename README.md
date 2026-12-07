@@ -81,3 +81,13 @@ client/src  App.tsx · components/{Building3D,FloorPlan2D,Home,UnitPanel,BillFor
 - `npm run build:demo -w client` builds the GitHub Pages demo: the same Express routes and SQL run in the page on sql.js (SQLite as WebAssembly). Pushing to `main` redeploys it via `.github/workflows/pages.yml`.
 
 © Oduma Corp
+
+## Analytics, campaign links and the admin dashboard
+
+RentRoll ships with a privacy-friendly tracker and an **Admin** tab (shown only to admins).
+
+- **Tracked:** screen views, button/link labels, key actions (sign-up, demo start, bills generated, payments recorded, messages sent…), JavaScript and server errors, load time, device, browser and traffic source. A random visitor id is stored in the browser. Typed values, names and emails are never sent. Browsers with Do Not Track are skipped.
+- **Dashboard:** visitors, page views, clicks, sign-ups and errors with change vs the previous period, daily traffic chart, visitor journey funnel, top screens and clicks, sources, devices, browsers, platform usage, grouped bug list with stack traces, and a live activity feed.
+- **Campaign links:** Admin → Campaign links creates one link per post, ad or flyer (`/?c=CODE&utm_source=…`). Visits, demo starts and sign-ups are credited to the link.
+- **Who is an admin:** set `ADMIN_EMAIL` (comma-separated) on the server, then register or sign in with that email. Data older than 180 days is pruned automatically.
+- **Online preview:** the GitHub Pages demo has no shared database, so its analytics are only stored in the visitor's own browser. The built-in owner login there is `admin@rentroll.test` / `admin1234` (footer link). To collect real traffic from the live site, deploy the server and build the site with `VITE_TRACK_URL=https://your-server/api/track`.

@@ -323,6 +323,68 @@ describe('photos', () => {
   })
 })
 
+describe('analytics tracker and admin dashboard', () => {
+  let ADM = ''
+  const batch = (over: any = {}) => ({ visitor: 'vis_aaaaaa1', session: 'ses_aaaaaa1', source: 'facebook', campaign: null, device: 'mobile', browser: 'Chrome', events: [{ type: 'pageview', name: 'landing' }], ...over })
+  test('admin account exists; landlords are not admins', async () => {
+    let r = await api.call('POST', '/auth/register', { name: 'Site Admin', email: 'admin@rentroll.test', password: 'admin1234' })
+    if (r.status === 409) r = await api.call('POST', '/auth/login', { email: 'admin@rentroll.test', password: 'admin1234' })
+    ok(r); ADM = r.body.token
+    assert.equal((await api.call('GET', '/auth/me', undefined, { token: ADM })).body.is_admin, true)
+    assert.equal((await api.call('GET', '/auth/me', undefined, { token: A })).body.is_admin, false)
+  })
+  test('admin endpoints are locked to admins', async () => {
+    for (const p of ['/admin/overview', '/admin/errors', '/admin/events', '/admin/links']) {
+      assert.equal((await api.call('GET', p)).status, 401, p + ' anonymous')
+      assert.equal((await api.call('GET', p, undefined, { token: A })).status, 403, p + ' landlord')
+      assert.equal((await api.call('GET', p, undefined, { token: ADM })).status, 200, p + ' admin')
+    }
+    assert.equal((await api.call('POST', '/admin/links', { label: 'x1', source: 'facebook' }, { token: A })).status, 403)
+  })
+  test('collection accepts valid batches without login and rejects junk', async () => {
+    ok(await api.call('POST', '/track', batch()))
+    assert.equal((await api.call('POST', '/track', batch({ visitor: 'no' }))).status, 400)
+    assert.equal((await api.call('POST', '/track', batch({ events: [] }))).status, 400)
+    assert.equal((await api.call('POST', '/track', batch({ events: [{ type: 'hack', name: 'x' }] }))).status, 400)
+    assert.equal((await api.call('POST', '/track', batch({ events: Array.from({ length: 51 }, () => ({ type: 'click', name: 'x' })) }))).status, 400)
+    ok(await api.call('POST', '/track', batch({ device: 'toaster' })), 'unknown device falls back')
+  })
+  test('campaign link: created, tracked, attributed to sign-up, listed with stats', async () => {
+    const l = await api.call('POST', '/admin/links', { label: 'Monday FB post', source: 'Facebook', medium: 'social' }, { token: ADM }); ok(l)
+    assert.equal((await api.call('POST', '/admin/links', { label: 'x', source: 'bad<script>' }, { token: ADM })).status, 400)
+    const code = l.body.code
+    const v = (n: number) => ({ visitor: `camp_vis_${n}`, session: `camp_ses_${n}`, campaign: code })
+    for (let i = 1; i <= 3; i++) ok(await api.call('POST', '/track', batch({ ...v(i), events: [{ type: 'pageview', name: 'landing' }, { type: 'click', name: 'Sign up' }] })))
+    ok(await api.call('POST', '/track', batch({ ...v(1), events: [{ type: 'action', name: 'signup_success' }] })))
+    ok(await api.call('POST', '/track', batch({ ...v(2), events: [{ type: 'action', name: 'demo_start' }] })))
+    const row = (await api.call('GET', '/admin/links', undefined, { token: ADM })).body.find((x: any) => x.code === code)
+    assert.deepEqual([row.visits, row.visitors, row.demos, row.signups, row.source], [3, 3, 1, 1, 'facebook'])
+    ok(await api.call('DELETE', `/admin/links/${row.id}`, undefined, { token: ADM }))
+    assert.ok(!(await api.call('GET', '/admin/links', undefined, { token: ADM })).body.some((x: any) => x.code === code))
+  })
+  test('errors are grouped; overview totals, funnel and sources add up', async () => {
+    for (let i = 0; i < 3; i++) ok(await api.call('POST', '/track', batch({ visitor: `err_vis_${i % 2}_xx`, session: 'err_ses_1', events: [{ type: 'error', name: 'TypeError: x is undefined', props: { stack: 'at foo (a.js:1:2)', line: 1, col: 2, source: 'a.js' } }] })))
+    ok(await api.call('POST', '/track', batch({ events: [{ type: 'api_error', name: '500 POST /payments' }] })))
+    const errs = (await api.call('GET', '/admin/errors?days=7', undefined, { token: ADM })).body
+    const te = errs.find((e: any) => e.name.startsWith('TypeError'))
+    assert.equal(te.n, 3); assert.equal(te.users, 2); assert.match(te.sample.stack, /foo/)
+    assert.ok(errs.some((e: any) => e.type === 'api_error'))
+    const o = (await api.call('GET', '/admin/overview?days=7', undefined, { token: ADM })).body
+    assert.ok(o.cur.visitors >= 6 && o.cur.errors >= 4 && o.cur.signups === 1 && o.cur.demos === 1, JSON.stringify(o.cur))
+    assert.equal(o.series.length, 7); assert.equal(o.series.reduce((s: number, x: any) => s + x.errors, 0), o.cur.errors, 'series matches totals')
+    assert.ok(o.funnel[0].n >= o.funnel[2].n, 'funnel narrows')
+    assert.ok(o.sources.some((s: any) => s.name === 'facebook'))
+    assert.ok(o.devices.some((d: any) => d.name === 'mobile'))
+    assert.equal(o.usage.landlords >= 3, true)
+    assert.equal(o.live >= 1, true)
+    assert.equal((await api.call('GET', '/admin/overview?days=999', undefined, { token: ADM })).body.days, 7, 'invalid range falls back')
+  })
+  test('activity feed hides full visitor ids', async () => {
+    const ev = (await api.call('GET', '/admin/events?type=pageview', undefined, { token: ADM })).body
+    assert.ok(ev.length > 0 && ev.every((e: any) => e.type === 'pageview' && e.visitor.length === 5))
+  })
+})
+
 describe('settings', () => {
   test('building settings validate due day and rates', async () => {
     const b = (await api.call('GET', '/building', undefined, { token: A })).body.building

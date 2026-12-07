@@ -2,7 +2,7 @@ import { Router } from 'express'
 import bcrypt from 'bcryptjs'
 import { z } from 'zod'
 import { db, tx } from '../db.js'
-import { clearFailures, noteFailure, requireAuth, signToken, throttled } from '../auth.js'
+import { clearFailures, isAdminEmail, noteFailure, requireAuth, signToken, throttled } from '../auth.js'
 import { HttpError, wrap } from '../http.js'
 
 export const authRouter = Router()
@@ -20,8 +20,8 @@ authRouter.post('/login', wrap((req, res) => {
 }))
 
 authRouter.get('/me', requireAuth, wrap((req, res) => {
-  const l = db.prepare('SELECT id, name, email, phone FROM landlords WHERE id = ?').get(req.auth.landlordId)
-  res.json(l)
+  const l = db.prepare('SELECT id, name, email, phone FROM landlords WHERE id = ?').get(req.auth.landlordId) as any
+  res.json({ ...l, is_admin: isAdminEmail(l.email) })
 }))
 
 authRouter.post('/password', requireAuth, wrap((req, res) => {
@@ -31,6 +31,18 @@ authRouter.post('/password', requireAuth, wrap((req, res) => {
   db.prepare('UPDATE landlords SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(next, 10), l.id)
   res.json({ ok: true })
 }))
+
+export function createLandlord(name: string, email: string, password: string, property?: string, location?: string): number {
+  return tx(() => {
+    const lid = Number(db.prepare('INSERT INTO landlords (name, email, password_hash) VALUES (?,?,?)').run(name, email, bcrypt.hashSync(password, 10)).lastInsertRowid)
+    const bid = Number(db.prepare('INSERT INTO buildings (landlord_id, name, location, landlord_display_name, landlord_email, water_rate, electricity_rate) VALUES (?,?,?,?,?,?,?)')
+      .run(lid, property || `${name.split(' ')[0]}'s Apartments`, location ?? null, name, email, 150, 28).lastInsertRowid)
+    const letters = 'ABCDEFGHJKLMNPQRTUVWXYZ'
+    for (let f = 0; f < 3; f++) for (let i = 0; i < 4; i++)
+      db.prepare('INSERT INTO units (building_id, label, floor, position, type) VALUES (?,?,?,?,?)').run(bid, `${f === 0 ? 'G' : letters[f - 1]}${i + 1}`, f, i, '1BR')
+    return lid
+  })
+}
 
 // Self-service sign-up: a new landlord gets their own empty property to start from.
 authRouter.post('/register', wrap((req, res) => {
@@ -44,14 +56,6 @@ authRouter.post('/register', wrap((req, res) => {
   const email = b.email.toLowerCase()
   if (db.prepare('SELECT 1 FROM landlords WHERE email = ?').get(email)) throw new HttpError(409, 'An account with this email already exists. Try signing in.')
   noteFailure(key)
-  const id = tx(() => {
-    const lid = Number(db.prepare('INSERT INTO landlords (name, email, password_hash) VALUES (?,?,?)').run(b.name, email, bcrypt.hashSync(b.password, 10)).lastInsertRowid)
-    const bid = Number(db.prepare('INSERT INTO buildings (landlord_id, name, location, landlord_display_name, landlord_email, water_rate, electricity_rate) VALUES (?,?,?,?,?,?,?)')
-      .run(lid, b.property || `${b.name.split(' ')[0]}'s Apartments`, b.location ?? null, b.name, email, 150, 28).lastInsertRowid)
-    const letters = 'ABCDEFGHJKLMNPQRTUVWXYZ'
-    for (let f = 0; f < 3; f++) for (let i = 0; i < 4; i++)
-      db.prepare('INSERT INTO units (building_id, label, floor, position, type) VALUES (?,?,?,?,?)').run(bid, `${f === 0 ? 'G' : letters[f - 1]}${i + 1}`, f, i, '1BR')
-    return lid
-  })
+  const id = createLandlord(b.name, email, b.password, b.property, b.location)
   res.json({ token: signToken(id), landlord: { id, name: b.name, email } })
 }))

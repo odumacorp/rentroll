@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, setToken } from '../api'
 import { ErrorBox } from './ui'
+import { action, pageview } from '../track'
 
 type View = 'landing' | 'login' | 'signup'
 
@@ -53,9 +54,16 @@ export function Landing({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState(false)
   const go = async (path: string, body: object) => {
     setBusy(true); setErr(null)
-    try { const r = await api<{ token: string }>(path, { body }); setToken(r.token); onDone() }
+    try {
+      const r = await api<{ token: string }>(path, { body }); setToken(r.token)
+      const demoLogin = (body as any).email === 'demo@rentroll.test'
+      action(demoLogin ? 'demo_start' : path.endsWith('register') ? 'signup_success' : 'login_success')
+      onDone()
+    }
     catch (x) { setErr(x as Error) } finally { setBusy(false) }
   }
+  useEffect(() => { pageview(view) }, [view])
+  const open = (v: View) => { setErr(null); if (v !== 'landing') action(v === 'signup' ? 'signup_open' : 'login_open'); setView(v) }
   const demo = () => go('/auth/login', { email: 'demo@rentroll.test', password: 'demo1234' })
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value })
 
@@ -88,7 +96,7 @@ export function Landing({ onDone }: { onDone: () => void }) {
     <div className="landing">
       <header className="l-nav">
         <div className="brand"><span className="logo">▦</span><b>RentRoll</b><small>by Oduma Corp</small></div>
-        <nav><a href="#features">Features</a><a href="#how">How it works</a><button className="btn ghost light" onClick={() => setView('login')}>Sign in</button><button className="btn primary" onClick={() => setView('signup')}>Sign up</button></nav>
+        <nav><a href="#features">Features</a><a href="#how">How it works</a><button className="btn ghost light" onClick={() => open('login')}>Sign in</button><button className="btn primary" onClick={() => open('signup')}>Sign up</button></nav>
       </header>
 
       <section className="l-hero">
@@ -97,7 +105,7 @@ export function Landing({ onDone }: { onDone: () => void }) {
           <h1>Know who has paid, <span>at a glance.</span></h1>
           <p>RentRoll turns your building into a live 3D map. Bill tenants, send reminders and track every shilling, from one screen, for as many properties as you own.</p>
           <div className="cta">
-            <button className="btn primary lg" onClick={() => setView('signup')}>Create free account</button>
+            <button className="btn primary lg" onClick={() => open('signup')}>Create free account</button>
             <button className="btn lg ghost light" disabled={busy} onClick={demo}>{busy ? 'Opening…' : '▶ Try the live demo'}</button>
           </div>
           <ErrorBox error={view === 'landing' ? err : null} />
@@ -118,10 +126,10 @@ export function Landing({ onDone }: { onDone: () => void }) {
           <li><b>2</b><h3>Add tenants and rates</h3><p>Set rent, water and electricity once per unit.</p></li>
           <li><b>3</b><h3>Bill, remind, relax</h3><p>Generate the month, send notices, record payments.</p></li>
         </ol>
-        <div className="cta center"><button className="btn primary lg" onClick={() => setView('signup')}>Get started</button><button className="btn lg" disabled={busy} onClick={demo}>Explore the demo</button></div>
+        <div className="cta center"><button className="btn primary lg" onClick={() => open('signup')}>Get started</button><button className="btn lg" disabled={busy} onClick={demo}>Explore the demo</button></div>
       </section>
 
-      <footer className="l-foot"><span>© {new Date().getFullYear()} Oduma Corp · RentRoll</span><span>Demo data is made up. SMS, email and M-Pesa are simulated in the online preview.</span></footer>
+      <footer className="l-foot"><span>© {new Date().getFullYear()} Oduma Corp · RentRoll</span><span>Demo data is made up. SMS, email and M-Pesa are simulated in the online preview.{import.meta.env.MODE === 'demo' && <> <button className="link" onClick={() => { setF({ ...f, email: 'admin@rentroll.test', password: 'admin1234' }); open('login') }}>Owner dashboard</button></>}</span></footer>
       {form}
     </div>
   )

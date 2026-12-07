@@ -52,3 +52,12 @@ export function noteFailure(key: string) {
   else f.n++
 }
 export const clearFailures = (key: string) => fails.delete(key)
+
+/** Admins are the comma-separated emails in ADMIN_EMAIL (nobody is admin if it is unset). */
+export const isAdminEmail = (email: string) => (process.env.ADMIN_EMAIL ?? '').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean).includes(String(email).toLowerCase())
+
+export function requireAdmin(req: Request, res: Response, next: NextFunction) {
+  const l = db.prepare('SELECT email FROM landlords WHERE id = ?').get(req.auth.landlordId) as any
+  if (!l || !isAdminEmail(l.email)) return res.status(403).json({ error: 'Admins only' })
+  next()
+}

@@ -12,6 +12,7 @@ import { peopleRouter } from './routes/people.js'
 import { billingRouter, mpesaCallbackRouter } from './routes/billing.js'
 import { dashboardRouter } from './routes/dashboard.js'
 import { notifyRouter } from './routes/notify.js'
+import { adminRouter, trackRouter } from './routes/analytics.js'
 import { portfolioRouter } from './routes/portfolio.js'
 import { seed } from './seed.js'
 
@@ -26,7 +27,8 @@ app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d', immutable: true }
 
 app.use('/api', mpesaCallbackRouter)
 app.use('/api/auth', authRouter)
-app.use('/api', requireAuth, buildingRouter, peopleRouter, billingRouter, dashboardRouter, notifyRouter, portfolioRouter)
+app.use('/api', trackRouter)
+app.use('/api', requireAuth, buildingRouter, peopleRouter, billingRouter, dashboardRouter, notifyRouter, portfolioRouter, adminRouter)
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }))
 
 // Production: serve the built client

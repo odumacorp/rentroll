@@ -3,13 +3,15 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, getBuildingId, getToken, setBuildingId } from './api'
 import type { BuildingResponse, PropertyRow } from './types'
 import { Home } from './components/Home'
+import { AdminPage } from './components/Admin'
 import { Landing } from './components/Landing'
+import { pageview, pauseTracking } from './track'
 import { BillsPage, SettingsPage, signOut } from './components/Pages'
 import { PropertiesPage } from './components/Properties'
 import { TenantsPage } from './components/Tenants'
 import { UnitPanel } from './components/UnitPanel'
 
-type Tab = 'home' | 'bills' | 'tenants' | 'properties' | 'settings'
+type Tab = 'home' | 'bills' | 'tenants' | 'properties' | 'settings' | 'admin'
 const TABS: [Tab, string, string][] = [['home', 'Building', '▦'], ['bills', 'Bills', '🧾'], ['tenants', 'Tenants', '👥'], ['properties', 'Properties', '🏢'], ['settings', 'Settings', '⚙']]
 
 export default function App() {
@@ -38,6 +40,9 @@ export default function App() {
     if (d && !d.buildings.some((x) => String(x.id) === bid)) { setBuildingId(d.current); setBid(String(d.current)); qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'buildings' }) }
   }, [props.data, bid, qc])
   const b = useQuery({ queryKey: ['building'], queryFn: () => api<BuildingResponse>('/building'), enabled: authed })
+  const me = useQuery({ queryKey: ['me'], queryFn: () => api<{ is_admin: boolean }>('/auth/me'), enabled: authed, staleTime: 5 * 60_000 })
+  const isAdmin = !!me.data?.is_admin
+  useEffect(() => { if (authed) { pauseTracking(tab === 'admin'); if (tab !== 'admin') pageview(tab) } }, [tab, authed])
   useEffect(() => { document.body.classList.toggle('panel-open', unitId !== null) }, [unitId])
 
   if (!authed) return <Landing onDone={() => setAuthed(true)} />
@@ -55,7 +60,7 @@ export default function App() {
           </div>
         </div>
         <nav className="tabs" aria-label="Main">
-          {TABS.map(([t, label, icon]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}><span aria-hidden>{icon}</span>{label}</button>)}
+          {[...TABS, ...(isAdmin ? [['admin', 'Admin', '📊'] as [Tab, string, string]] : [])].map(([t, label, icon]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}><span aria-hidden>{icon}</span>{label}</button>)}
         </nav>
       </header>
       <main className="main" key={bid ?? 'default'}>
@@ -63,6 +68,7 @@ export default function App() {
         {tab === 'bills' && <BillsPage onOpenUnit={openUnit} />}
         {tab === 'tenants' && <TenantsPage onOpenUnit={openUnit} />}
         {tab === 'properties' && <PropertiesPage onSwitch={switchTo} />}
+        {tab === 'admin' && isAdmin && <AdminPage />}
         {tab === 'settings' && <SettingsPage onLogout={signOut} onPropertyDeleted={() => { const other = props.data?.buildings.find((x) => String(x.id) !== bid); qc.invalidateQueries({ queryKey: ['buildings'] }); if (other) switchTo(other.id) }} />}
       </main>
       {unitId !== null && (

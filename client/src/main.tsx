@@ -1,19 +1,30 @@
-import { StrictMode } from 'react'
+import { Component, StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import App from './App'
 import { ToastProvider } from './components/ui'
 import './styles.css'
 import { startDemo } from 'demo-boot'
+import { initTracking, track } from './track'
+
+class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  componentDidCatch(e: Error, info: { componentStack?: string | null }) { track('error', `Render: ${e.message}`.slice(0, 200), { stack: `${e.stack ?? ''}\n${info.componentStack ?? ''}`.slice(0, 800) }) }
+  render() { return this.state.failed ? <div style={{ padding: 32, textAlign: 'center' }}><h2>Something went wrong</h2><p>We have been told about it. <button className="btn" onClick={() => location.reload()}>Reload</button></p></div> : this.props.children }
+}
 
 const client = new QueryClient({ defaultOptions: { queries: { staleTime: 10_000, retry: 1, refetchOnWindowFocus: true } } })
 
 await startDemo()
+initTracking()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <QueryClientProvider client={client}>
-      <ToastProvider><App /></ToastProvider>
-    </QueryClientProvider>
+    <Boundary>
+      <QueryClientProvider client={client}>
+        <ToastProvider><App /></ToastProvider>
+      </QueryClientProvider>
+    </Boundary>
   </StrictMode>,
 )
