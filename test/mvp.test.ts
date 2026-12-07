@@ -44,6 +44,21 @@ describe('auth', () => {
   })
 })
 
+describe('sign-up', () => {
+  test('new landlord gets their own starter property and can sign in', async () => {
+    assert.equal((await api.call('POST', '/auth/register', { name: 'A', email: 'x@y.test', password: 'longenough' })).status, 400)
+    assert.equal((await api.call('POST', '/auth/register', { name: 'Newbie Owner', email: 'newbie@example.test', password: 'short' })).status, 400)
+    const r = await api.call('POST', '/auth/register', { name: 'Newbie Owner', email: 'Newbie@Example.test', password: 'longenough1', property: 'Sunrise Flats', location: 'Kisumu' }); ok(r)
+    const t = r.body.token
+    const b = (await api.call('GET', '/building', undefined, { token: t })).body
+    assert.equal(b.building.name, 'Sunrise Flats'); assert.equal(b.building.location, 'Kisumu'); assert.equal(b.units.length, 12)
+    assert.ok(b.units.every((u: any) => u.status === 'vacant'))
+    assert.equal((await api.call('GET', '/tenants?scope=all', undefined, { token: t })).body.length, 0, 'sees none of the demo data')
+    assert.equal((await api.call('POST', '/auth/register', { name: 'Dup', email: 'newbie@example.test', password: 'longenough1' })).status, 409)
+    ok(await api.call('POST', '/auth/login', { email: 'newbie@example.test', password: 'longenough1' }))
+  })
+})
+
 describe('tenant isolation between landlords', () => {
   test("B cannot read or change A's data", async () => {
     const g2 = await unitByLabel('G2')

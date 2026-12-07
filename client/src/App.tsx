@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, getBuildingId, getToken, setBuildingId } from './api'
 import type { BuildingResponse, PropertyRow } from './types'
 import { Home } from './components/Home'
-import { Login } from './components/Login'
+import { Landing } from './components/Landing'
 import { BillsPage, SettingsPage, signOut } from './components/Pages'
 import { PropertiesPage } from './components/Properties'
 import { TenantsPage } from './components/Tenants'
@@ -40,7 +40,7 @@ export default function App() {
   const b = useQuery({ queryKey: ['building'], queryFn: () => api<BuildingResponse>('/building'), enabled: authed })
   useEffect(() => { document.body.classList.toggle('panel-open', unitId !== null) }, [unitId])
 
-  if (!authed) return <Login onDone={() => setAuthed(true)} />
+  if (!authed) return <Landing onDone={() => setAuthed(true)} />
   const openUnit = (id: number | null) => setUnitId(id)
 
   return (

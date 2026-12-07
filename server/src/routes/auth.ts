@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import bcrypt from 'bcryptjs'
 import { z } from 'zod'
-import { db } from '../db.js'
+import { db, tx } from '../db.js'
 import { clearFailures, noteFailure, requireAuth, signToken, throttled } from '../auth.js'
 import { HttpError, wrap } from '../http.js'
 
@@ -30,4 +30,28 @@ authRouter.post('/password', requireAuth, wrap((req, res) => {
   if (!bcrypt.compareSync(current, l.password_hash)) throw new HttpError(400, 'Current password is incorrect')
   db.prepare('UPDATE landlords SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(next, 10), l.id)
   res.json({ ok: true })
+}))
+
+// Self-service sign-up: a new landlord gets their own empty property to start from.
+authRouter.post('/register', wrap((req, res) => {
+  const b = z.object({
+    name: z.string().trim().min(2, 'Enter your name').max(80), email: z.string().trim().email().max(120),
+    password: z.string().min(8, 'Use at least 8 characters').max(100),
+    property: z.string().trim().max(80).optional(), location: z.string().trim().max(80).optional(),
+  }).parse(req.body)
+  const key = `${req.ip}|register`
+  if (throttled(key)) throw new HttpError(429, 'Too many sign-ups. Try again later.')
+  const email = b.email.toLowerCase()
+  if (db.prepare('SELECT 1 FROM landlords WHERE email = ?').get(email)) throw new HttpError(409, 'An account with this email already exists. Try signing in.')
+  noteFailure(key)
+  const id = tx(() => {
+    const lid = Number(db.prepare('INSERT INTO landlords (name, email, password_hash) VALUES (?,?,?)').run(b.name, email, bcrypt.hashSync(b.password, 10)).lastInsertRowid)
+    const bid = Number(db.prepare('INSERT INTO buildings (landlord_id, name, location, landlord_display_name, landlord_email, water_rate, electricity_rate) VALUES (?,?,?,?,?,?,?)')
+      .run(lid, b.property || `${b.name.split(' ')[0]}'s Apartments`, b.location ?? null, b.name, email, 150, 28).lastInsertRowid)
+    const letters = 'ABCDEFGHJKLMNPQRTUVWXYZ'
+    for (let f = 0; f < 3; f++) for (let i = 0; i < 4; i++)
+      db.prepare('INSERT INTO units (building_id, label, floor, position, type) VALUES (?,?,?,?,?)').run(bid, `${f === 0 ? 'G' : letters[f - 1]}${i + 1}`, f, i, '1BR')
+    return lid
+  })
+  res.json({ token: signToken(id), landlord: { id, name: b.name, email } })
 }))
