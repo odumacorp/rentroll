@@ -2,6 +2,8 @@ import { Component, StrictMode, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import App from './App'
+import { AdminApp } from './components/AdminApp'
+import { isAdminRoute } from './route'
 import { ToastProvider } from './components/ui'
 import './styles.css'
 import { startDemo } from 'demo-boot'
@@ -23,7 +25,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Boundary>
       <QueryClientProvider client={client}>
-        <ToastProvider><App /></ToastProvider>
+        <ToastProvider>{isAdminRoute() ? <AdminApp /> : <App />}</ToastProvider>
       </QueryClientProvider>
     </Boundary>
   </StrictMode>,

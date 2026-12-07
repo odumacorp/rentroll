@@ -327,8 +327,14 @@ describe('analytics tracker and admin dashboard', () => {
   let ADM = ''
   const batch = (over: any = {}) => ({ visitor: 'vis_aaaaaa1', session: 'ses_aaaaaa1', source: 'facebook', campaign: null, device: 'mobile', browser: 'Chrome', events: [{ type: 'pageview', name: 'landing' }], ...over })
   test('admin account exists; landlords are not admins', async () => {
-    const r = await api.call('POST', '/auth/register', { name: 'Site Admin', email: 'admin@rentroll.test', password: 'pw-' + Math.random().toString(36).slice(2) + 'Zz9' })
+    // real server: created at startup from ADMIN_EMAIL + ADMIN_PASSWORD; in-browser preview: self-registered
+    let r = await api.call('POST', '/auth/login', { email: 'admin@rentroll.test', password: api.adminPassword })
+    if (r.status === 401) r = await api.call('POST', '/auth/register', { name: 'Site Admin', email: 'admin@rentroll.test', password: api.adminPassword })
     ok(r); ADM = r.body.token
+    if (process.env.TEST_TARGET !== 'demo') {
+      assert.equal((await api.call('POST', '/auth/register', { name: 'Imposter', email: 'ADMIN@rentroll.test', password: 'longenough1' })).status, 403, 'admin email cannot be claimed by public sign-up')
+      assert.equal((await api.call('POST', '/auth/login', { email: 'admin@rentroll.test', password: 'wrong-password' })).status, 401)
+    }
     assert.equal((await api.call('GET', '/auth/me', undefined, { token: ADM })).body.is_admin, true)
     assert.equal((await api.call('GET', '/auth/me', undefined, { token: A })).body.is_admin, false)
   })

@@ -12,6 +12,7 @@ export async function setupDemo(): Promise<Api> {
   const hdr = (token?: string | null, building?: number): Record<string, string> => ({ ...(token ? { authorization: `Bearer ${token}` } : {}), ...(building ? { 'x-building-id': String(building) } : {}) })
   const base = 'http://demo.test/api'
   return {
+    adminPassword: 'pw-' + Math.random().toString(36).slice(2) + 'Qz7',
     sql: g.__demoDb,
     async call(method, p, body, o = {}) {
       const r = await fetch(base + p, { method, headers: { 'content-type': 'application/json', ...hdr(o.token, o.building) }, body: body === undefined ? undefined : JSON.stringify(body) })

@@ -368,3 +368,5 @@ input[type=range] { padding: 0; min-height: 32px; }
 .a-errors { list-style: none; margin: 0; padding: 0; } .a-errors li { border-bottom: 1px solid var(--line); } .a-errors button { width: 100%; display: flex; gap: 10px; align-items: center; text-align: left; padding: 12px 4px; background: none; border: 0; cursor: pointer; flex-wrap: wrap; } .a-err-name { font-weight: 600; flex: 1; min-width: 200px; word-break: break-word; }
 .a-stack { background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 10px; font-size: 12px; overflow-x: auto; margin: 0 0 12px; white-space: pre-wrap; }
 .tag { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: #e2e8f0; } .tag.api, .tag.t-api_error, .tag.t-error { background: #fee2e2; color: #991b1b; } .tag.js { background: #fef3c7; color: #92400e; } .tag.t-pageview { background: #e0e7ff; color: #3730a3; } .tag.t-click { background: #fef9c3; color: #854d0e; } .tag.t-action { background: #dcfce7; color: #166534; }
+.admin-login { background: radial-gradient(circle at 80% 10%, #312e81, #0f172a 60%); }
+.admin-email { color: #94a3b8; } @media (max-width: 640px) { .admin-email { display: none; } }

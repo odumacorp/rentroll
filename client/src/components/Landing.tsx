@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, setToken } from '../api'
 import { ErrorBox } from './ui'
 import { action, pageview } from '../track'
+import { adminUrl } from '../route'
 
 type View = 'landing' | 'login' | 'signup'
 
@@ -129,7 +130,7 @@ export function Landing({ onDone }: { onDone: () => void }) {
         <div className="cta center"><button className="btn primary lg" onClick={() => open('signup')}>Get started</button><button className="btn lg" disabled={busy} onClick={demo}>Explore the demo</button></div>
       </section>
 
-      <footer className="l-foot"><span>© {new Date().getFullYear()} Oduma Corp · RentRoll</span><span>Demo data is made up. SMS, email and M-Pesa are simulated in the online preview.{import.meta.env.MODE === 'demo' && <> <button className="link" onClick={() => { setF({ ...f, name: 'Site owner', email: 'admin@rentroll.test', password: '' }); open('signup') }}>Owner dashboard</button></>}</span></footer>
+      <footer className="l-foot"><span>© {new Date().getFullYear()} Oduma Corp · RentRoll</span><span>Demo data is made up. SMS, email and M-Pesa are simulated in the online preview.<> <a href={adminUrl}>Admin</a></></span></footer>
       {form}
     </div>
   )

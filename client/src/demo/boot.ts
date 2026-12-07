@@ -31,6 +31,7 @@ export async function startDemo(init?: () => Promise<any>) {
   if (!db.prepare('SELECT 1 FROM landlords LIMIT 1').get()) seed()
   // online preview: whoever registers this email gets the Admin tab for their own browser-only copy (no password is shipped)
   g.process.env.ADMIN_EMAIL = 'admin@rentroll.test'
+  g.process.env.ADMIN_SELF_REGISTER = '1'
   g.__demoDb = db
 
   const chains: { prefix: string; handlers: any[] }[] = [

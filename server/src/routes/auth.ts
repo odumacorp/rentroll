@@ -54,8 +54,21 @@ authRouter.post('/register', wrap((req, res) => {
   const key = `${req.ip}|register`
   if (throttled(key)) throw new HttpError(429, 'Too many sign-ups. Try again later.')
   const email = b.email.toLowerCase()
+  // on a real server the admin account comes from ADMIN_EMAIL + ADMIN_PASSWORD, never from public sign-up
+  if (isAdminEmail(email) && process.env.ADMIN_SELF_REGISTER !== '1') throw new HttpError(403, 'This email is reserved')
   if (db.prepare('SELECT 1 FROM landlords WHERE email = ?').get(email)) throw new HttpError(409, 'An account with this email already exists. Try signing in.')
   noteFailure(key)
   const id = createLandlord(b.name, email, b.password, b.property, b.location)
   res.json({ token: signToken(id), landlord: { id, name: b.name, email } })
 }))
+
+/** Creates the admin account from ADMIN_EMAIL + ADMIN_PASSWORD if it does not exist yet (the password is never stored in code). */
+export function ensureAdminAccount() {
+  const email = (process.env.ADMIN_EMAIL ?? '').split(',')[0].trim().toLowerCase()
+  const pw = process.env.ADMIN_PASSWORD
+  if (!email || !pw) return
+  if (pw.length < 8) { console.warn('ADMIN_PASSWORD must be at least 8 characters; admin account not created'); return }
+  if (db.prepare('SELECT 1 FROM landlords WHERE email = ?').get(email)) return
+  createLandlord('Site admin', email, pw, 'Admin sandbox')
+  console.log(`Admin account created for ${email}`)
+}

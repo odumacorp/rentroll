@@ -1,4 +1,8 @@
-const TOKEN_KEY = 'rentroll.token'
+import { isAdminRoute } from './route'
+
+// admins and landlords keep separate sessions
+const ADMIN = isAdminRoute()
+const TOKEN_KEY = ADMIN ? 'rentroll.admin.token' : 'rentroll.token'
 export const getToken = () => localStorage.getItem(TOKEN_KEY)
 export const setToken = (t: string | null) => (t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY))
 
@@ -19,7 +23,7 @@ async function handle(res: Response, method = 'GET', path = '') {
   throw new ApiError(res.status, msg)
 }
 
-const headers = (json = true): HeadersInit => ({ ...(json ? { 'Content-Type': 'application/json' } : {}), ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}), ...(getBuildingId() ? { 'X-Building-Id': getBuildingId()! } : {}) })
+const headers = (json = true): HeadersInit => ({ ...(json ? { 'Content-Type': 'application/json' } : {}), ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}), ...(!ADMIN && getBuildingId() ? { 'X-Building-Id': getBuildingId()! } : {}) })
 
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
   const method = opts.method ?? (opts.body ? 'POST' : 'GET')

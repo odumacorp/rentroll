@@ -7,7 +7,8 @@ const ENDPOINT = (import.meta.env.VITE_TRACK_URL as string | undefined) ?? '/api
 const rand = () => crypto.getRandomValues(new Uint8Array(9)).reduce((s, b) => s + b.toString(36).padStart(2, '0'), '').slice(0, 14)
 
 const dnt = typeof navigator !== 'undefined' && (navigator.doNotTrack === '1' || (window as any).doNotTrack === '1')
-let enabled = !dnt
+import { isAdminRoute } from './route'
+let enabled = !dnt && !isAdminRoute()
 let queue: Ev[] = []
 let timer: number | undefined
 

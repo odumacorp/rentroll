@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { UPLOAD_DIR, db } from './db.js'
 import { requireAuth } from './auth.js'
 import { errorHandler } from './http.js'
-import { authRouter } from './routes/auth.js'
+import { authRouter, ensureAdminAccount } from './routes/auth.js'
 import { buildingRouter } from './routes/building.js'
 import { peopleRouter } from './routes/people.js'
 import { billingRouter, mpesaCallbackRouter } from './routes/billing.js'
@@ -43,6 +43,8 @@ if (!db.prepare('SELECT 1 FROM landlords LIMIT 1').get()) {
   console.log('Empty database – loading demo data…')
   seed()
 }
+
+ensureAdminAccount()
 
 const port = Number(process.env.PORT ?? 4000)
 app.listen(port, () => console.log(`RentRoll API on http://localhost:${port}`))

@@ -91,3 +91,7 @@ RentRoll ships with a privacy-friendly tracker and an **Admin** tab (shown only 
 - **Campaign links:** Admin → Campaign links creates one link per post, ad or flyer (`/?c=CODE&utm_source=…`). Visits, demo starts and sign-ups are credited to the link.
 - **Who is an admin:** set `ADMIN_EMAIL` (comma-separated) on the server, then register or sign in with that email. Data older than 180 days is pruned automatically.
 - **Online preview:** the GitHub Pages demo has no shared database, so its analytics are only stored in the visitor's own browser. To try the dashboard there, use the footer link "Owner dashboard": it opens sign-up with the email `admin@rentroll.test`; choose any password and you get the Admin tab for your own browser-only copy. No admin password is stored in the code. To collect real traffic from the live site, deploy the server and build the site with `VITE_TRACK_URL=https://your-server/api/track`.
+
+### Admin sign-in (`/admin`)
+
+The admin console has its own page and session, separate from landlords: open `/admin` and sign in. On a real or local server the account is created at startup from `ADMIN_EMAIL` and `ADMIN_PASSWORD` (put them in a git-ignored `.env`, see `.env.example`; the server loads it automatically). That email cannot be claimed through public sign-up. In the online preview, `/rentroll/admin` offers a one-time "Create the admin account" step for your own browser-only copy.
