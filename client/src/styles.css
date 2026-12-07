@@ -370,3 +370,12 @@ input[type=range] { padding: 0; min-height: 32px; }
 .tag { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: #e2e8f0; } .tag.api, .tag.t-api_error, .tag.t-error { background: #fee2e2; color: #991b1b; } .tag.js { background: #fef3c7; color: #92400e; } .tag.t-pageview { background: #e0e7ff; color: #3730a3; } .tag.t-click { background: #fef9c3; color: #854d0e; } .tag.t-action { background: #dcfce7; color: #166534; }
 .admin-login { background: radial-gradient(circle at 80% 10%, #312e81, #0f172a 60%); }
 .admin-email { color: #94a3b8; } @media (max-width: 640px) { .admin-email { display: none; } }
+
+/* ---------- Oduma Corp logo + admin back bar ---------- */
+.oduma-mark { border-radius: 50%; object-fit: cover; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+.oduma-big { border-radius: 50%; display: block; margin: 0 auto 10px; box-shadow: 0 6px 18px rgba(0,69,170,.35); }
+.foot-brand { display: inline-flex; align-items: center; gap: 8px; } .foot-brand img { border-radius: 50%; }
+.topbar .brand .oduma-mark { margin-right: 4px; }
+.admin-bar { position: fixed; z-index: 60; left: 50%; transform: translateX(-50%); bottom: calc(14px + env(safe-area-inset-bottom)); display: inline-flex; align-items: center; gap: 8px; background: #0f172a; color: #fff; text-decoration: none; font-weight: 700; font-size: 14px; padding: 11px 18px; border-radius: 99px; box-shadow: 0 8px 28px rgba(2,6,23,.45); border: 1px solid #334155; }
+.admin-bar:hover { background: #1e293b; }
+@media (max-width: 767px) { .admin-bar { bottom: calc(76px + env(safe-area-inset-bottom)); } }

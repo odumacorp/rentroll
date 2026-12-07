@@ -57,7 +57,7 @@ function TrafficChart({ series }: { series: Overview['series'] }) {
         <path d={line('visitors')} fill="none" stroke="#0d9488" strokeWidth="2.5" />
         {series.map((s, i) => (
           <g key={s.day}>
-            {(series.length <= 14 || i % Math.ceil(series.length / 10) === 0) && <text x={x(i)} y={H - 8} textAnchor="middle" fontSize="10" fill="#94a3b8">{s.day.slice(5)}</text>}
+            {(series.length <= 14 || i % Math.ceil(series.length / 10) === 0) && <text x={x(i)} y={H - 8} textAnchor={i === series.length - 1 ? 'end' : i === 0 ? 'start' : 'middle'} fontSize="10" fill="#94a3b8">{s.day.slice(5)}</text>}
             <rect x={x(i) - 14} y={P.t} width="28" height={H - P.t - P.b} fill="transparent" onMouseEnter={() => setHover(i)} onTouchStart={() => setHover(i)} />
             {hover === i && <><line x1={x(i)} x2={x(i)} y1={P.t} y2={H - P.b} stroke="#94a3b8" strokeDasharray="3 3" /><circle cx={x(i)} cy={y(s.visitors)} r="4.5" fill="#0d9488" stroke="#fff" strokeWidth="2" /><circle cx={x(i)} cy={y(s.pageviews)} r="4.5" fill="#6366f1" stroke="#fff" strokeWidth="2" /></>}
           </g>

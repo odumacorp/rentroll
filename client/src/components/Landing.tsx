@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, setToken } from '../api'
 import { ErrorBox } from './ui'
 import { action, pageview } from '../track'
-import { adminUrl } from '../route'
+import { LOGO, adminUrl } from '../route'
 
 type View = 'landing' | 'login' | 'signup'
 
@@ -72,7 +72,7 @@ export function Landing({ onDone }: { onDone: () => void }) {
     <div className="auth-overlay" onMouseDown={(e) => e.target === e.currentTarget && setView('landing')}>
       <form className="login-card" onSubmit={(e) => { e.preventDefault(); view === 'login' ? go('/auth/login', { email: f.email, password: f.password }) : go('/auth/register', f) }}>
         <button type="button" className="auth-x" aria-label="Close" onClick={() => setView('landing')}>×</button>
-        <div className="logo big">▦</div>
+        <img className="oduma-big" src={LOGO} alt="Oduma Corp" width="72" height="72" />
         <h1>{view === 'login' ? 'Welcome back' : 'Create your account'}</h1>
         <p className="muted">{view === 'login' ? 'Sign in to manage your buildings' : 'Free to try. Add your first property in a minute.'}</p>
         {view === 'signup' && <label className="field"><span>Your name</span><input value={f.name} onChange={set('name')} autoComplete="name" required autoFocus /></label>}
@@ -96,7 +96,7 @@ export function Landing({ onDone }: { onDone: () => void }) {
   return (
     <div className="landing">
       <header className="l-nav">
-        <div className="brand"><span className="logo">▦</span><b>RentRoll</b><small>by Oduma Corp</small></div>
+        <div className="brand"><img className="oduma-mark" src={LOGO} alt="Oduma Corp" width="38" height="38" /><b>RentRoll</b><small>by Oduma Corp</small></div>
         <nav><a href="#features">Features</a><a href="#how">How it works</a><button className="btn ghost light" onClick={() => open('login')}>Sign in</button><button className="btn primary" onClick={() => open('signup')}>Sign up</button></nav>
       </header>
 
@@ -130,7 +130,7 @@ export function Landing({ onDone }: { onDone: () => void }) {
         <div className="cta center"><button className="btn primary lg" onClick={() => open('signup')}>Get started</button><button className="btn lg" disabled={busy} onClick={demo}>Explore the demo</button></div>
       </section>
 
-      <footer className="l-foot"><span>© {new Date().getFullYear()} Oduma Corp · RentRoll</span><span>Demo data is made up. SMS, email and M-Pesa are simulated in the online preview.<> <a href={adminUrl}>Admin</a></></span></footer>
+      <footer className="l-foot"><span className="foot-brand"><img src={LOGO} alt="" width="22" height="22" /> © {new Date().getFullYear()} Oduma Corp · RentRoll</span><span>Demo data is made up. SMS, email and M-Pesa are simulated in the online preview.<> <a href={adminUrl}>Admin</a></></span></footer>
       {form}
     </div>
   )

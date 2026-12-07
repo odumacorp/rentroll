@@ -100,9 +100,9 @@ adminRouter.get('/admin/overview', ...A, wrap((req, res) => {
     pages: group(`SELECT name, COUNT(*) views, COUNT(DISTINCT visitor) visitors FROM events WHERE ts >= ? AND type='pageview' GROUP BY name ORDER BY views DESC LIMIT 8`),
     clicks: group(`SELECT name, COUNT(*) n, COUNT(DISTINCT visitor) visitors FROM events WHERE ts >= ? AND type='click' AND name IS NOT NULL GROUP BY name ORDER BY n DESC LIMIT 10`),
     actions: group(`SELECT name, COUNT(*) n FROM events WHERE ts >= ? AND type='action' GROUP BY name ORDER BY n DESC LIMIT 10`),
-    sources: group(`SELECT COALESCE(source,'direct') name, COUNT(DISTINCT visitor) visitors, COUNT(DISTINCT CASE WHEN type='action' AND name='signup_success' THEN visitor END) signups FROM events WHERE ts >= ? GROUP BY name ORDER BY visitors DESC LIMIT 8`),
+    sources: group(`SELECT COALESCE(source,'direct') AS name, COUNT(DISTINCT visitor) visitors, COUNT(DISTINCT CASE WHEN type='action' AND events.name='signup_success' THEN visitor END) signups FROM events WHERE ts >= ? GROUP BY COALESCE(source,'direct') ORDER BY visitors DESC LIMIT 8`),
     devices: group(`SELECT device name, COUNT(DISTINCT visitor) n FROM events WHERE ts >= ? GROUP BY device ORDER BY n DESC`),
-    browsers: group(`SELECT COALESCE(browser,'other') name, COUNT(DISTINCT visitor) n FROM events WHERE ts >= ? GROUP BY name ORDER BY n DESC LIMIT 6`),
+    browsers: group(`SELECT COALESCE(browser,'other') AS name, COUNT(DISTINCT visitor) n FROM events WHERE ts >= ? GROUP BY COALESCE(browser,'other') ORDER BY n DESC LIMIT 6`),
   })
 }))
 

@@ -379,6 +379,8 @@ describe('analytics tracker and admin dashboard', () => {
     assert.equal(o.series.length, 7); assert.equal(o.series.reduce((s: number, x: any) => s + x.errors, 0), o.cur.errors, 'series matches totals')
     assert.ok(o.funnel[0].n >= o.funnel[2].n, 'funnel narrows')
     assert.ok(o.sources.some((s: any) => s.name === 'facebook'))
+    for (const k of ['sources', 'browsers', 'devices', 'pages']) assert.equal(new Set(o[k].map((r: any) => r.name)).size, o[k].length, `${k} rows are unique`)
+    assert.equal(o.sources.find((s: any) => s.name === 'facebook').visitors >= 5, true, 'one facebook row with all its visitors')
     assert.ok(o.devices.some((d: any) => d.name === 'mobile'))
     assert.equal(o.usage.landlords >= 3, true)
     assert.equal(o.live >= 1, true)

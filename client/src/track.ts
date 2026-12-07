@@ -8,7 +8,8 @@ const rand = () => crypto.getRandomValues(new Uint8Array(9)).reduce((s, b) => s 
 
 const dnt = typeof navigator !== 'undefined' && (navigator.doNotTrack === '1' || (window as any).doNotTrack === '1')
 import { isAdminRoute } from './route'
-let enabled = !dnt && !isAdminRoute()
+// the site owner browsing their own site (admin session present) should not skew the numbers
+let enabled = !dnt && !isAdminRoute() && !localStorage.getItem('rentroll.admin.token')
 let queue: Ev[] = []
 let timer: number | undefined
 

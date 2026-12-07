@@ -5,3 +5,5 @@ export const isAdminRoute = () => {
   return /^\/admin\/?$/.test(path)
 }
 export const adminUrl = `${BASE}admin`
+export const hasAdminSession = () => !!localStorage.getItem('rentroll.admin.token')
+export const LOGO = `${BASE}oduma-logo.png`

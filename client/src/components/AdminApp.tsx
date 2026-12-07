@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, getToken, setToken } from '../api'
-import { BASE } from '../route'
+import { BASE, LOGO } from '../route'
 import { AdminPage } from './Admin'
 import { ErrorBox } from './ui'
 
@@ -26,7 +26,7 @@ function AdminLogin({ onDone }: { onDone: () => void }) {
   return (
     <div className="login admin-login">
       <form className="login-card" onSubmit={submit}>
-        <div className="logo big">📊</div>
+        <img className="oduma-big" src={LOGO} alt="Oduma Corp" width="72" height="72" />
         <h1>Admin sign in</h1>
         <p className="muted">{setup ? 'Preview setup: choose an admin password for this browser' : 'RentRoll console · Oduma Corp'}</p>
         {!setup && <label className="field"><span>Admin email</span><input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus /></label>}
@@ -60,8 +60,8 @@ export function AdminApp() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand"><span className="logo">📊</span><b>RentRoll Admin</b></div>
-        <div className="row"><span className="muted small admin-email">{me.data.email}</span><a className="btn sm ghost light" href={BASE}>View site</a><button className="btn sm ghost light" onClick={signOut}>Sign out</button></div>
+        <div className="brand"><img className="oduma-mark" src={LOGO} alt="Oduma Corp" width="34" height="34" /><b>RentRoll Admin</b></div>
+        <div className="row"><span className="muted small admin-email">{me.data.email}</span><a className="btn sm ghost light" href={BASE}>View site ↗</a><button className="btn sm ghost light" onClick={signOut}>Sign out</button></div>
       </header>
       <main className="main"><AdminPage /></main>
     </div>
