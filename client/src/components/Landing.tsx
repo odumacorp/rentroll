@@ -129,7 +129,7 @@ export function Landing({ onDone }: { onDone: () => void }) {
         <div className="cta center"><button className="btn primary lg" onClick={() => open('signup')}>Get started</button><button className="btn lg" disabled={busy} onClick={demo}>Explore the demo</button></div>
       </section>
 
-      <footer className="l-foot"><span>© {new Date().getFullYear()} Oduma Corp · RentRoll</span><span>Demo data is made up. SMS, email and M-Pesa are simulated in the online preview.{import.meta.env.MODE === 'demo' && <> <button className="link" onClick={() => { setF({ ...f, email: 'admin@rentroll.test', password: 'admin1234' }); open('login') }}>Owner dashboard</button></>}</span></footer>
+      <footer className="l-foot"><span>© {new Date().getFullYear()} Oduma Corp · RentRoll</span><span>Demo data is made up. SMS, email and M-Pesa are simulated in the online preview.{import.meta.env.MODE === 'demo' && <> <button className="link" onClick={() => { setF({ ...f, name: 'Site owner', email: 'admin@rentroll.test', password: '' }); open('signup') }}>Owner dashboard</button></>}</span></footer>
       {form}
     </div>
   )

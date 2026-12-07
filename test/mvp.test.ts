@@ -327,8 +327,7 @@ describe('analytics tracker and admin dashboard', () => {
   let ADM = ''
   const batch = (over: any = {}) => ({ visitor: 'vis_aaaaaa1', session: 'ses_aaaaaa1', source: 'facebook', campaign: null, device: 'mobile', browser: 'Chrome', events: [{ type: 'pageview', name: 'landing' }], ...over })
   test('admin account exists; landlords are not admins', async () => {
-    let r = await api.call('POST', '/auth/register', { name: 'Site Admin', email: 'admin@rentroll.test', password: 'admin1234' })
-    if (r.status === 409) r = await api.call('POST', '/auth/login', { email: 'admin@rentroll.test', password: 'admin1234' })
+    const r = await api.call('POST', '/auth/register', { name: 'Site Admin', email: 'admin@rentroll.test', password: 'pw-' + Math.random().toString(36).slice(2) + 'Zz9' })
     ok(r); ADM = r.body.token
     assert.equal((await api.call('GET', '/auth/me', undefined, { token: ADM })).body.is_admin, true)
     assert.equal((await api.call('GET', '/auth/me', undefined, { token: A })).body.is_admin, false)
