@@ -1,10 +1,53 @@
 import { useEffect, useState } from 'react'
+import { Capacitor } from '@capacitor/core'
 import { api, setToken } from '../api'
 import { ErrorBox } from './ui'
 import { action, pageview } from '../track'
 import { LOGO, adminUrl } from '../route'
 
 type View = 'landing' | 'login' | 'signup'
+
+export const APK_URL = 'https://github.com/odumacorp/rentroll/releases/latest/download/RentRoll.apk'
+const IN_APP = Capacitor.isNativePlatform()
+
+function GetTheApp() {
+  const [ios, setIos] = useState(false)
+  const [prompt, setPrompt] = useState<any>(null)
+  const [installed, setInstalled] = useState(false)
+  useEffect(() => {
+    const on = (e: Event) => { e.preventDefault(); setPrompt(e) }
+    window.addEventListener('beforeinstallprompt', on); window.addEventListener('appinstalled', () => setInstalled(true))
+    return () => window.removeEventListener('beforeinstallprompt', on)
+  }, [])
+  return (
+    <section id="get-app" className="l-section">
+      <h2>Take RentRoll with you</h2>
+      <p className="l-sub">Check who has paid, send reminders and record payments from your phone.</p>
+      <div className="store-row">
+        <a className="store-btn" href={APK_URL} onClick={() => action('download_android')} data-track="Download Android app"><span className="store-ico">🤖</span><span><small>Download for</small><b>Android</b><em>APK · free</em></span></a>
+        <button className="store-btn" onClick={() => { action('download_ios_open'); setIos(true) }} data-track="Get iPhone app"><span className="store-ico"></span><span><small>Get it on</small><b>iPhone &amp; iPad</b><em>Add to Home Screen</em></span></button>
+        {prompt && !installed && <button className="store-btn" onClick={async () => { prompt.prompt(); await prompt.userChoice; setPrompt(null) }} data-track="Install web app"><span className="store-ico">⬇️</span><span><small>Any phone or PC</small><b>Install web app</b><em>works offline</em></span></button>}
+      </div>
+      <p className="l-fine">Play Store and App Store listings are coming. Android: after downloading, open the file and allow installs from your browser when asked.</p>
+      {ios && (
+        <div className="auth-overlay" onMouseDown={(e) => e.target === e.currentTarget && setIos(false)}>
+          <div className="login-card">
+            <button type="button" className="auth-x" aria-label="Close" onClick={() => setIos(false)}>×</button>
+            <img className="oduma-big" src={LOGO} alt="" width="72" height="72" />
+            <h1>Install on iPhone or iPad</h1>
+            <ol className="ios-steps">
+              <li>Open <b>{location.host}{location.pathname}</b> in <b>Safari</b>.</li>
+              <li>Tap the <b>Share</b> button <span aria-hidden>⬆️</span> at the bottom.</li>
+              <li>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+              <li>Open <b>RentRoll</b> from your home screen. It runs full screen like a normal app.</li>
+            </ol>
+            <p className="muted small">An App Store version is on the way.</p>
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
 
 /** Isometric building drawn in SVG so the page needs no image files. */
 function Hero3D() {
@@ -109,6 +152,7 @@ export function Landing({ onDone }: { onDone: () => void }) {
             <button className="btn primary lg" onClick={() => open('signup')}>Create free account</button>
             <button className="btn lg ghost light" disabled={busy} onClick={demo}>{busy ? 'Opening…' : '▶ Try the live demo'}</button>
           </div>
+          {!IN_APP && <p className="hero-apps"><a href="#get-app">🤖 Android app</a><a href="#get-app"> iPhone app</a></p>}
           <ErrorBox error={view === 'landing' ? err : null} />
           <ul className="legend"><li><i style={{ background: '#22c55e' }} />Paid</li><li><i style={{ background: '#facc15' }} />Billed</li><li><i style={{ background: '#ef4444' }} />Overdue</li><li><i style={{ background: '#9ca3af' }} />Vacant</li></ul>
         </div>
@@ -129,6 +173,8 @@ export function Landing({ onDone }: { onDone: () => void }) {
         </ol>
         <div className="cta center"><button className="btn primary lg" onClick={() => open('signup')}>Get started</button><button className="btn lg" disabled={busy} onClick={demo}>Explore the demo</button></div>
       </section>
+
+      {!IN_APP && <GetTheApp />}
 
       <footer className="l-foot"><span className="foot-brand"><img src={LOGO} alt="" width="22" height="22" /> © {new Date().getFullYear()} Oduma Corp · RentRoll</span><span>Demo data is made up. SMS, email and M-Pesa are simulated in the online preview.<> <a href={adminUrl}>Admin</a></></span></footer>
       {form}

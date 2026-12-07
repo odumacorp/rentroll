@@ -379,3 +379,15 @@ input[type=range] { padding: 0; min-height: 32px; }
 .admin-bar { position: fixed; z-index: 60; left: 50%; transform: translateX(-50%); bottom: calc(14px + env(safe-area-inset-bottom)); display: inline-flex; align-items: center; gap: 8px; background: #0f172a; color: #fff; text-decoration: none; font-weight: 700; font-size: 14px; padding: 11px 18px; border-radius: 99px; box-shadow: 0 8px 28px rgba(2,6,23,.45); border: 1px solid #334155; }
 .admin-bar:hover { background: #1e293b; }
 @media (max-width: 767px) { .admin-bar { bottom: calc(76px + env(safe-area-inset-bottom)); } }
+
+/* ---------- download the app ---------- */
+.l-sub { color: #94a3b8; margin: -14px 0 24px; }
+.store-row { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+.store-btn { display: inline-flex; align-items: center; gap: 12px; text-align: left; background: #000; color: #fff; text-decoration: none; border: 1px solid #475569; border-radius: 14px; padding: 10px 20px 10px 16px; min-width: 210px; cursor: pointer; font: inherit; transition: transform .15s, border-color .15s; }
+.store-btn:hover { transform: translateY(-2px); border-color: #5eead4; }
+.store-btn span:last-child { display: flex; flex-direction: column; line-height: 1.15; } .store-btn small { font-size: 11px; color: #cbd5e1; } .store-btn b { font-size: 19px; } .store-btn em { font-style: normal; font-size: 11px; color: #5eead4; }
+.store-ico { font-size: 30px; }
+.l-fine { color: #64748b; font-size: 13px; max-width: 520px; margin: 16px auto 0; }
+.hero-apps { display: flex; gap: 16px; margin: 4px 0 0; font-size: 14px; } .hero-apps a { color: #5eead4; text-decoration: none; } .hero-apps a:hover { text-decoration: underline; }
+.ios-steps { text-align: left; padding-left: 20px; line-height: 1.7; margin: 14px 0; }
+.l-nav { padding-top: max(14px, env(safe-area-inset-top)); }

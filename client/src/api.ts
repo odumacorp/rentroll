@@ -4,7 +4,15 @@ import { isAdminRoute } from './route'
 const ADMIN = isAdminRoute()
 const TOKEN_KEY = ADMIN ? 'rentroll.admin.token' : 'rentroll.token'
 export const getToken = () => localStorage.getItem(TOKEN_KEY)
-export const setToken = (t: string | null) => (t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY))
+export const setToken = (t: string | null) => {
+  // a different account must never inherit the previous account's selected property
+  if (!ADMIN) localStorage.removeItem('rentroll.building')
+  t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY)
+}
+
+/** Set VITE_API_URL (e.g. https://api.example.com) to talk to a hosted server; empty = same origin / in-browser demo. */
+export const API_URL = ((import.meta.env.VITE_API_URL as string | undefined) ?? '').replace(/\/$/, '')
+export const assetUrl = (u: string | null | undefined) => (u && u.startsWith('/') ? API_URL + u : u ?? null)
 
 const BUILDING_KEY = 'rentroll.building'
 export const getBuildingId = () => localStorage.getItem(BUILDING_KEY)
@@ -26,15 +34,23 @@ async function handle(res: Response, method = 'GET', path = '') {
 const headers = (json = true): HeadersInit => ({ ...(json ? { 'Content-Type': 'application/json' } : {}), ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}), ...(!ADMIN && getBuildingId() ? { 'X-Building-Id': getBuildingId()! } : {}) })
 
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
+  try { return await call<T>(path, opts) } catch (e) {
+    // the remembered property is not ours (old session, deleted property): forget it and retry once with the default
+    if (e instanceof ApiError && e.status === 403 && getBuildingId()) { setBuildingId(null); return call<T>(path, opts) }
+    throw e
+  }
+}
+
+async function call<T>(path: string, opts: { method?: string; body?: unknown }): Promise<T> {
   const method = opts.method ?? (opts.body ? 'POST' : 'GET')
-  const res = await handle(await fetch('/api' + path, { method, headers: headers(), body: opts.body ? JSON.stringify(opts.body) : undefined }).catch((e) => { trackApi(method, path, 0); throw e }), method, path)
+  const res = await handle(await fetch(API_URL + '/api' + path, { method, headers: headers(), body: opts.body ? JSON.stringify(opts.body) : undefined }).catch((e) => { trackApi(method, path, 0); throw e }), method, path)
   return res.json()
 }
 
 export async function uploadPhotos(unitId: number, files: FileList | File[]) {
   const fd = new FormData()
   Array.from(files).forEach((f) => fd.append('photos', f))
-  const res = await handle(await fetch(`/api/units/${unitId}/photos`, { method: 'POST', headers: headers(false), body: fd }), 'POST', `/units/${unitId}/photos`)
+  const res = await handle(await fetch(`${API_URL}/api/units/${unitId}/photos`, { method: 'POST', headers: headers(false), body: fd }), 'POST', `/units/${unitId}/photos`)
   return res.json()
 }
 
@@ -42,7 +58,7 @@ export async function uploadPhotos(unitId: number, files: FileList | File[]) {
 export async function openBillPdf(billId: number) {
   const win = window.open('', '_blank') // open synchronously so popup blockers allow it
   try {
-    const res = await handle(await fetch(`/api/bills/${billId}/pdf`, { headers: headers(false) }))
+    const res = await handle(await fetch(`${API_URL}/api/bills/${billId}/pdf`, { headers: headers(false) }))
     const url = URL.createObjectURL(await res.blob())
     if (win) win.location.href = url
     else window.location.href = url

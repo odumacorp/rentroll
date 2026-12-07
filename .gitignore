@@ -7,3 +7,12 @@ server/uploads
 .DS_Store
 dist-demo
 test/.harness-demo.mjs
+.keys/
+*.jks
+*.keystore
+client/dist-app
+client/android/app/build
+client/android/build
+client/android/.gradle
+client/android/local.properties
+release/

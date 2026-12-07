@@ -95,3 +95,11 @@ RentRoll ships with a privacy-friendly tracker and an **Admin** tab (shown only 
 ### Admin sign-in (`/admin`)
 
 The admin console has its own page and session, separate from landlords: open `/admin` and sign in. On a real or local server the account is created at startup from `ADMIN_EMAIL` and `ADMIN_PASSWORD` (put them in a git-ignored `.env`, see `.env.example`; the server loads it automatically). That email cannot be claimed through public sign-up. In the online preview, `/rentroll/admin` offers a one-time "Create the admin account" step for your own browser-only copy.
+
+## Mobile apps (Android + iOS)
+
+The web app is wrapped with [Capacitor](https://capacitorjs.com) (`client/android`, `client/ios`), so phones run the same code. The app bundles the in-browser demo backend, so it works offline with made-up data until you point it at a hosted server (build with `VITE_API_URL=https://your-server`).
+
+- **Android APK:** `cd client && npm run app:sync`, then `cd android && JAVA_HOME=<JDK 21> ./gradlew assembleRelease`. Output: `app/build/outputs/apk/release/app-release.apk`. It is signed with the key in `.keys/` (git-ignored). **Back up `.keys/` somewhere safe**: Android only accepts updates signed with the same key, and Google Play needs it (or Play App Signing) for uploads. Download link on the site: GitHub release asset `RentRoll.apk`.
+- **iOS:** the Xcode project is in `client/ios` (Swift Package Manager, no CocoaPods). It needs a Mac with current Xcode and an Apple Developer account ($99/year) to run on devices, TestFlight or the App Store: `cd client && npm run app:sync && npx cap open ios`. Until then, iPhone users install the web app from Safari (Share → Add to Home Screen).
+- **Web install (PWA):** the site ships a manifest and service worker, so Chrome/Edge/Safari can install it too.

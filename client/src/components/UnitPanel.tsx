@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api, openBillPdf, uploadPhotos } from '../api'
+import { api, assetUrl, openBillPdf, uploadPhotos } from '../api'
 import type { Bill, BillItem, BuildingResponse, Payment, UnitDetail } from '../types'
 import { BILL_LABEL, STATUS_COLOR, STATUS_LABEL, fmtDate, floorName, money, periodLabel } from '../util'
 import { IssueBillModal, PaymentModal } from './BillForms'
@@ -22,7 +22,7 @@ function Gallery({ d }: { d: UnitDetail }) {
   return (
     <div className="gallery">
       {cur ? (
-        <a className="cover" href={cur.url} target="_blank" rel="noreferrer"><img src={cur.url} alt={cur.caption ?? `Unit ${d.unit.label}`} />{cur.is_cover ? <span className="cover-tag">Cover</span> : null}</a>
+        <a className="cover" href={assetUrl(cur.url) ?? ''} target="_blank" rel="noreferrer"><img src={assetUrl(cur.url) ?? ''} alt={cur.caption ?? `Unit ${d.unit.label}`} />{cur.is_cover ? <span className="cover-tag">Cover</span> : null}</a>
       ) : <div className="cover empty">No photos yet</div>}
       <div className="thumbs">
         {photos.map((p, i) => <button key={p.id} className={i === idx ? 'on' : ''} onClick={() => setIdx(i)} aria-label={p.caption ?? `Photo ${i + 1}`}><img src={p.url} alt="" loading="lazy" /></button>)}

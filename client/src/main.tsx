@@ -20,6 +20,8 @@ class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
 const client = new QueryClient({ defaultOptions: { queries: { staleTime: 10_000, retry: 1, refetchOnWindowFocus: true } } })
 
 await startDemo()
+// installable web app (offline shell); not inside the native app or the dev server
+if ('serviceWorker' in navigator && import.meta.env.PROD && !(window as any).Capacitor?.isNativePlatform?.()) navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {})
 initTracking()
 
 createRoot(document.getElementById('root')!).render(

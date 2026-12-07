@@ -6,9 +6,12 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "build:demo": "vite build --mode demo --outDir dist-demo",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "build:app": "DEMO_BASE=/ vite build --mode demo --outDir dist-app",
+    "app:sync": "npm run build:app && cap sync"
   },
   "dependencies": {
+    "@capacitor/core": "^8.6.3",
     "@react-three/drei": "^10.0.0",
     "@react-three/fiber": "^9.0.0",
     "@tanstack/react-query": "^5.62.0",
@@ -17,6 +20,10 @@
     "three": "^0.171.0"
   },
   "devDependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^8.6.3",
+    "@capacitor/ios": "^8.6.3",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@types/three": "^0.171.0",
