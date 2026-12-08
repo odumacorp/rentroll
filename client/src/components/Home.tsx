@@ -144,7 +144,7 @@ export function Home({ selectedId, onSelect }: { selectedId: number | null; onSe
         <section className="card building-card">
           <div className="card-title">
             <div><h3>{b.data.building.name}</h3><Legend units={b.data.units} /></div>
-            <div className="row tight">
+            <div className="row card-actions">
             <button className="btn sm" onClick={() => setReporting(true)}>Download report</button>
             <button className="btn sm" onClick={() => setNumbering(true)}>Numbering</button>
             <button className="btn sm" onClick={() => setDesigning(true)}>Design plot</button>

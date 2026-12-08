@@ -19,7 +19,7 @@ input, select, textarea {
 }
 input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
 input:disabled, select:disabled { background: #f8fafc; color: var(--muted); }
-input[type=checkbox] { width: 18px; min-height: 18px; height: 18px; padding: 0; }
+input[type=checkbox], input[type=radio] { width: 18px; min-height: 18px; height: 18px; padding: 0; flex: none; }
 .muted { color: var(--muted); } .small { font-size: 13px; } .center { text-align: center; }
 .neg { color: var(--red); } .pos { color: var(--green); }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .row > input { flex: 1; min-width: 120px; }
@@ -435,3 +435,37 @@ input[type=range] { padding: 0; min-height: 32px; }
 .price-units input, .price-units select { width: 100%; min-width: 80px; }
 .price-units td { vertical-align: top; } .price-units td small { display: block; }
 input[aria-invalid="true"] { border-color: var(--red); }
+
+/* ---------- small screens ---------- */
+.cam-pad { z-index: 10; } .rose { z-index: 10; }
+.cam-pad .pad-more { display: none; }
+.card-actions { min-width: 0; max-width: 100%; }
+.home-grid > * { min-width: 0; }
+@media (max-width: 767px) {
+  .card-actions { width: 100%; }
+  .card-actions .seg { margin-left: auto; flex-wrap: nowrap; }
+  .card-actions .seg button { white-space: nowrap; }
+
+  /* the footer note gets its own line instead of a thin column */
+  .modal-foot { flex-wrap: wrap; gap: 8px; }
+  .modal-foot .foot-note { flex: 1 0 100%; margin: 0; }
+  .modal-foot .btn { flex: 1; min-width: 0; }
+
+  /* 3D controls: one swipeable row on top, a compact pad and compass below */
+  .cam-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; pointer-events: auto; }
+  .cam-bar::-webkit-scrollbar { display: none; }
+  .cam-bar button, .cam-bar select { flex: none; white-space: nowrap; }
+  .floor-tag { font-size: 10px; padding: 1px 5px; }
+  .cam-pad { gap: 4px; }
+  /* pan, rotate and tilt open from the ✥ button; zoom is always there */
+  .cam-pad:not(.open) .pad-move, .cam-pad:not(.open) .pad-extra { display: none; }
+  .cam-pad .pad-more { display: block; align-self: flex-end; }
+  .canvas-wrap.compact { height: 240px; min-height: 220px; }
+}
+
+/* on phones the dial stays still, so N E S W are always in the same place; only the needle turns */
+@media (max-width: 767px), (pointer: coarse) {
+  .rose { transform: scale(.82); transform-origin: bottom right; }
+  .rose button b { transform: none; }
+  .rose i { transform: rotate(var(--heading)); transform-origin: 50% 100%; }
+}

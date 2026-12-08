@@ -259,6 +259,7 @@ export function Building3D({ units, design, selectedId, onSelect, onFail, compac
   const R = Math.max(ext.radius * 2.5, ext.height * 2.1, 14)
   const select = (id: number) => { setAuto(false); onSelect(id) }
   const go = (action: Action) => { setAuto(false); setCmd({ ...action, n: Math.random() }) }
+  const [morePad, setMorePad] = useState(false)
   const pad = (nudge: Nudge, icon: string, label: string, cls = '') => <button type="button" className={cls} aria-label={label} title={label} onClick={() => go({ nudge })}>{icon}</button>
   const ground = ext.radius * 3.2
   const rose = useRef<HTMLDivElement>(null)
@@ -310,13 +311,14 @@ export function Building3D({ units, design, selectedId, onSelect, onFail, compac
         {SIDES.map((s) => <button type="button" key={s} className={`rose-${s}` + (wingTags?.includes(s) ? ' on' : '')} title={`View the ${SIDE_NAME[s]} side`} aria-label={`View the ${SIDE_NAME[s]} side`} onClick={() => go({ side: s })}><b>{s}</b></button>)}
         <i />
       </div>
-      <div className="cam-pad" role="group" aria-label="Move the camera">
+      <div className={'cam-pad' + (morePad ? ' open' : '')} role="group" aria-label="Move the camera">
+        <button type="button" className="pad-more" aria-expanded={morePad} aria-label="Pan, rotate and tilt buttons" onClick={() => setMorePad(!morePad)}>{morePad ? '×' : '✥'}</button>
         <div className="pad-move" role="group" aria-label="Pan">
           {pad('panUp', '↑', 'Pan up', 'up')}{pad('panL', '←', 'Pan left', 'left')}{pad('fit', '⤢', 'Zoom out to the whole building', 'mid')}{pad('panR', '→', 'Pan right', 'right')}{pad('panDown', '↓', 'Pan down', 'down')}
         </div>
         <div className="pad-col">{pad('in', '+', 'Zoom in')}{pad('out', '−', 'Zoom out')}</div>
-        <div className="pad-col">{pad('turnL', '↺', 'Rotate left')}{pad('turnR', '↻', 'Rotate right')}</div>
-        <div className="pad-col">{pad('tiltUp', '⤒', 'Tilt to look from above')}{pad('tiltDown', '⤓', 'Tilt to look from the side')}</div>
+        <div className="pad-col pad-extra">{pad('turnL', '↺', 'Rotate left')}{pad('turnR', '↻', 'Rotate right')}</div>
+        <div className="pad-col pad-extra">{pad('tiltUp', '⤒', 'Tilt to look from above')}{pad('tiltDown', '⤓', 'Tilt to look from the side')}</div>
       </div>
       <div className="canvas-hint">Drag to rotate · right-drag to pan · scroll to zoom</div>
     </div>
