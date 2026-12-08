@@ -78,7 +78,7 @@ client/src  App.tsx · components/{Building3D,FloorPlan2D,Home,UnitPanel,BillFor
 
 ## Tests and the online demo
 
-- `npx tsx --test test/mvp.test.ts` runs 37 end-to-end checks against the real API (sign-in, landlord isolation, billing maths, payments, move-out, groups, notifications, properties, plot designer, photos).
+- `npx tsx --test test/mvp.test.ts` runs 47 end-to-end checks against the real API (sign-in, landlord isolation, billing maths, payments, move-out, groups, notifications, properties, plot designer, photos).
 - `node test/build-demo-harness.mjs && TEST_TARGET=demo npx tsx --test test/mvp.test.ts` runs the same checks against the in-browser demo backend.
 - `npm run build:demo -w client` builds the GitHub Pages demo: the same Express routes and SQL run in the page on sql.js (SQLite as WebAssembly). Pushing to `main` redeploys it via `.github/workflows/pages.yml`.
 

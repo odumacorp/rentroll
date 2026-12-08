@@ -2,6 +2,7 @@ export type UnitStatus = 'occupied_paid' | 'occupied_overdue' | 'occupied_billed
 export type BillStatus = 'paid' | 'partial' | 'unpaid' | 'overdue'
 
 export interface Building {
+  numbering?: string | null
   id: number; name: string; address: string | null
   landlord_display_name: string | null; landlord_phone: string | null; landlord_email: string | null
   payment_instructions: string | null; currency: string; due_day: number
@@ -13,10 +14,12 @@ export interface UnitSummaryRow {
   id: number; label: string; floor: number; position: number; type: string; size_sqm: number | null
   status: UnitStatus; balance: number; overdue_amount: number; oldest_days_overdue: number; credit: number
   price: number | null; list_price: number | null
-  tenant_name: string | null; rent: number | null; cover_url: string | null; wing: Side | null
+  tenant_name: string | null; rent: number | null; cover_url: string | null; wing: Side | null; blank?: boolean; balcony?: number | null; width_m?: number | null; length_m?: number | null
 }
 export type Side = 'N' | 'E' | 'S' | 'W'
-export interface BuildingResponse {
+/** An empty spot left by a deleted unit. */
+export interface Blank { id: number; floor: number; position: number; wing: Side | null; type: string | null; size_sqm: number | null; width_m: number | null; length_m: number | null }
+export interface BuildingResponse { blanks: Blank[];
   building: Building; units: UnitSummaryRow[]; today: string
   type_prices: { type: string; rent: number }[]
   config: { daraja: boolean; sms: boolean; email: boolean }
@@ -43,7 +46,7 @@ export interface Payment {
 export interface Photo { id: number; url: string; caption: string | null; is_cover: number }
 export interface UnitRow {
   id: number; label: string; floor: number; type: string; size_sqm: number | null; notes: string | null; wing: Side | null
-  price: number | null
+  price: number | null; removed_at?: string | null; balcony?: number | null; width_m?: number | null; length_m?: number | null
   water_mode: 'metered' | 'flat' | 'none'; water_flat: number; elec_mode: 'metered' | 'flat' | 'token' | 'none'; elec_flat: number
 }
 export interface UnitDetail {

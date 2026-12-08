@@ -4,6 +4,7 @@ import type { UnitSummaryRow } from '../types'
 import type { BlueprintRoom, Design } from '../design'
 import { STATUS_COLOR } from '../util'
 import { type WallMode, isDarkText, labelTexture } from './three-common'
+import { AddSpot } from './AddSpot'
 
 const WORLD = 26, WALL_H = 1.5, ROOM_H = 1.0, FLOOR_STEP = 1.75
 
@@ -30,7 +31,7 @@ function RoomBlock({ room, unit, height, floorY, k, bp, selected, onSelect }: { 
     onPointerOut: () => { setHover(false); document.body.style.cursor = '' },
   } : {}
   return (
-    <group {...handlers}>
+    <group name={unit ? `unit-${unit.id}` : undefined} {...handlers}>
       {room.rects.map((r, i) => {
         const w = r[2] * k, d = r[3] * k
         const x = (r[0] + r[2] / 2 - bp.w / 2) * k, z = (r[1] + r[3] / 2 - bp.h / 2) * k
@@ -77,7 +78,7 @@ function Walls({ rects, floors, height, k, bp }: { height: number; rects: [numbe
   )
 }
 
-export function BlueprintScene({ units, design, selectedId, onSelect, walls, maxFloor }: { units: UnitSummaryRow[]; design: Design; selectedId: number | null; onSelect: (id: number) => void; walls: WallMode; maxFloor: number }) {
+export function BlueprintScene({ units, design, selectedId, onSelect, walls, maxFloor, marked }: { units: UnitSummaryRow[]; design: Design; selectedId: number | null; onSelect: (id: number) => void; walls: WallMode; maxFloor: number; marked?: ReadonlySet<number> }) {
   const bp = design.blueprint
   const floorList = useMemo(() => [...new Set(units.map((u) => u.floor))].sort((a, b) => a - b), [units])
   const byFloor = useMemo(() => {
@@ -96,8 +97,15 @@ export function BlueprintScene({ units, design, selectedId, onSelect, walls, max
         <group key={f}>
           <mesh position={[0, i * FLOOR_STEP - 0.07 + 0.01, 0]}><boxGeometry args={[bp.w * k + 0.5, 0.14, bp.h * k + 0.5]} /><meshStandardMaterial color="#8d97a5" /></mesh>
           {bp.rooms.map((r) => {
-            const unit = r.slot >= 0 ? byFloor.get(f)?.[r.slot] : undefined
-            return <RoomBlock key={r.id} height={walls === 'full' ? ROOM_H : 0.1} room={r} unit={unit} floorY={i * FLOOR_STEP} k={k} bp={bp} selected={!!unit && unit.id === selectedId} onSelect={onSelect} />
+            const spot = r.slot >= 0 ? byFloor.get(f)?.[r.slot] : undefined
+            const unit = spot?.blank ? undefined : spot
+            const height = walls === 'full' ? ROOM_H : 0.1
+            return (
+              <group key={r.id}>
+                <RoomBlock height={height} room={r} unit={unit} floorY={i * FLOOR_STEP} k={k} bp={bp} selected={!!unit && (unit.id === selectedId || !!marked?.has(unit.id))} onSelect={onSelect} />
+                {spot?.blank && <AddSpot position={[(r.cx - bp.w / 2) * k, i * FLOOR_STEP + height + 0.6, (r.cy - bp.h / 2) * k]} onAdd={() => onSelect(spot.id)} />}
+              </group>
+            )
           })}
         </group>
       ))}

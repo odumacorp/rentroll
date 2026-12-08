@@ -32,9 +32,9 @@ export function errorHandler(err: any, _req: Request, res: Response, _next: Next
 }
 
 /** Load a unit only if it belongs to the signed-in landlord's building. */
-export function ownedUnit(unitId: number, buildingId: number): any {
-  const u = db.prepare('SELECT * FROM units WHERE id = ? AND building_id = ?').get(unitId, buildingId)
-  if (!u) throw new HttpError(404, 'Unit not found')
+export function ownedUnit(unitId: number, buildingId: number, { removed = false } = {}): any {
+  const u = db.prepare('SELECT * FROM units WHERE id = ? AND building_id = ?').get(unitId, buildingId) as any
+  if (!u || (u.removed_at && !removed)) throw new HttpError(404, 'Unit not found') // deleted units are read-only records
   return u
 }
 export function ownedBill(billId: number, buildingId: number): any {

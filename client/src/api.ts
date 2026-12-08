@@ -65,6 +65,15 @@ export async function openBillPdf(billId: number) {
   } catch (e) { win?.close(); throw e }
 }
 
+export async function downloadReport(from: string, to: string, name: string) {
+  const res = await handle(await fetch(`${API_URL}/api/report.pdf?from=${from}&to=${to}`, { headers: headers(false) }))
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(await res.blob())
+  a.download = `${name.replace(/[^\w -]+/g, '').trim() || 'property'} report ${from} to ${to}.pdf`
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+
 /** An admin who signed in on the public site: move that session to the admin console and go there. */
 export function adoptAdminSession(token: string) {
   localStorage.setItem('rentroll.admin.token', token)

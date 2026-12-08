@@ -1,14 +1,16 @@
-import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { api } from '../api'
+import { useEffect, useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api, downloadReport } from '../api'
 import type { BuildingResponse, Dashboard } from '../types'
 import { fmtDate, money, periodLabel, shortMonth, shortMoney } from '../util'
 import { Building3D, webglAvailable } from './Building3D'
 import { FloorPlan2D, Legend } from './FloorPlan2D'
 import { Designer } from './Designer'
 import { NotifyModal } from './Notify'
-import { Spinner } from './ui'
-import { parseDesign } from '../design'
+import { AddAtSpotModal } from './UnitForms'
+import { ErrorBox, Field, Modal, Spinner, useToast } from './ui'
+import { NumberingModal } from './NumberingModal'
+import { parseDesign, withBlanks } from '../design'
 
 const VIEW_KEY = 'rentroll.view'
 
@@ -68,6 +70,28 @@ export function TrendCard({ d }: { d: Dashboard }) {
   )
 }
 
+function ReportModal({ name, today, onClose }: { name: string; today: string; onClose: () => void }) {
+  const toast = useToast()
+  const current = today.slice(0, 7)
+  const back = (n: number) => { const [y, m] = current.split('-').map(Number); const d = new Date(y, m - 1 - n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` }
+  const [from, setFrom] = useState(back(5))
+  const [to, setTo] = useState(current)
+  const get = useMutation({ mutationFn: () => downloadReport(from, to, name), onSuccess: () => { toast('Report downloaded'); onClose() } })
+  return (
+    <Modal title="Download report" onClose={onClose} footer={<button className="btn primary" disabled={!from || !to || get.isPending} onClick={() => get.mutate()}>{get.isPending ? 'Preparing…' : 'Download PDF'}</button>}>
+      <div className="seg wide">
+        {[1, 3, 6, 12].map((n) => <button key={n} type="button" className={from === back(n - 1) && to === current ? 'on' : ''} onClick={() => { setFrom(back(n - 1)); setTo(current) }}>{n === 1 ? 'This month' : `${n} months`}</button>)}
+      </div>
+      <div className="grid2">
+        <Field label="From month"><input type="month" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></Field>
+        <Field label="To month"><input type="month" value={to} min={from} max={current} onChange={(e) => setTo(e.target.value)} /></Field>
+      </div>
+      <p className="muted small">Includes the wings and their occupation, month-by-month occupancy and money, every unit with its tenant, and move-ins and move-outs. Up to 24 months. The file contains tenant names and phone numbers.</p>
+      <ErrorBox error={get.error} />
+    </Modal>
+  )
+}
+
 export function Home({ selectedId, onSelect }: { selectedId: number | null; onSelect: (id: number | null) => void }) {
   const b = useQuery({ queryKey: ['building'], queryFn: () => api<BuildingResponse>('/building') })
   const d = useQuery({ queryKey: ['dashboard'], queryFn: () => api<Dashboard>('/dashboard') })
@@ -79,9 +103,37 @@ export function Home({ selectedId, onSelect }: { selectedId: number | null; onSe
   })
   const [failed, setFailed] = useState<string | false>(false)
   const [designing, setDesigning] = useState(false)
+  const [reporting, setReporting] = useState(false)
+  const [numbering, setNumbering] = useState(false)
   useEffect(() => { localStorage.setItem(VIEW_KEY, view) }, [view])
   const use3d = view === '3d' && gl && !failed
   const cur = b.data?.building.currency ?? 'KES'
+  const slots = useMemo(() => withBlanks(b.data?.units ?? [], b.data?.blanks), [b.data])
+  const qc = useQueryClient(), toast = useToast()
+  const [marked, setMarked] = useState<ReadonlySet<number> | null>(null) // non-null while picking units to delete
+  const del = useMutation({
+    mutationFn: (ids: number[]) => api<{ deleted: string[]; kept: string[] }>('/units/delete', { body: { ids } }),
+    onSuccess: (r) => {
+      setMarked(null)
+      qc.invalidateQueries()
+      if (r.deleted.length) toast(`Deleted ${r.deleted.join(', ')}`)
+      if (r.kept.length) toast(`Kept ${r.kept.join(', ')}: move tenants out and settle balances first`, 'err')
+    },
+  })
+  const busy = (b.data?.units ?? []).filter((u) => marked?.has(u.id) && (u.status !== 'vacant' || u.balance > 0))
+  const free = (marked?.size ?? 0) - busy.length
+  const [spot, setSpot] = useState<{ id: number; floor: number } | null>(null) // blank spot being built into
+  const pick = (id: number) => {
+    if (id < 0) { // a blank spot
+      const blank = b.data?.blanks.find((x) => x.id === -id)
+      if (blank && !marked) { onSelect(null); setSpot(blank) }
+      return
+    }
+    if (!marked) return onSelect(id)
+    const next = new Set(marked)
+    if (!next.delete(id)) next.add(id)
+    setMarked(next)
+  }
 
   if (b.isLoading || d.isLoading) return <Spinner />
   if (!b.data || !d.data) return <div className="error-box">Could not load the building. {(b.error as Error)?.message}</div>
@@ -93,20 +145,37 @@ export function Home({ selectedId, onSelect }: { selectedId: number | null; onSe
           <div className="card-title">
             <div><h3>{b.data.building.name}</h3><Legend units={b.data.units} /></div>
             <div className="row tight">
+            <button className="btn sm" onClick={() => setReporting(true)}>Download report</button>
+            <button className="btn sm" onClick={() => setNumbering(true)}>Numbering</button>
             <button className="btn sm" onClick={() => setDesigning(true)}>Design plot</button>
+            {!marked && <button className="btn sm" onClick={() => { onSelect(null); del.reset(); setMarked(new Set()) }}>Delete units</button>}
             <div className="seg small" role="group" aria-label="View mode">
               <button className={use3d ? 'on' : ''} disabled={!gl} onClick={() => setView('3d')} title={!gl ? '3D not supported on this device' : ''}>3D</button>
               <button className={!use3d ? 'on' : ''} onClick={() => setView('2d')}>Floor plan</button>
             </div></div>
           </div>
           {failed !== false && <p className="muted small">3D couldn't start{failed ? ` (${failed})` : ''}, showing floor plans. <button className="link" onClick={() => { setFailed(false); setView('3d') }}>Try 3D again</button></p>}
-          {use3d ? <Building3D units={b.data.units} design={parseDesign(b.data.building.design)} selectedId={selectedId} onSelect={onSelect} onFail={(w) => setFailed(w ?? 'unknown error')} /> : <FloorPlan2D units={b.data.units} selectedId={selectedId} onSelect={onSelect} />}
+          {marked && (
+            <div className="mark-bar" role="status">
+              <span>
+                Tap units to pick them. <b>{marked.size}</b> picked.
+                {busy.length > 0 && <em className="mark-warn">{busy.map((u) => u.label).join(', ')} can’t be deleted yet: move the tenant out and settle any balance first.</em>}
+              </span>
+              <button className="btn sm" onClick={() => setMarked(null)}>Cancel</button>
+              <button className="btn sm ghost danger" disabled={!free || del.isPending} onClick={() => confirm(`Delete ${free} unit${free === 1 ? '' : 's'}? Their spots stay blank. Tenant and billing records are kept. This cannot be undone.`) && del.mutate([...marked].filter((id) => !busy.some((u) => u.id === id)))}>{del.isPending ? 'Deleting…' : `Delete ${free || ''}`}</button>
+            </div>
+          )}
+          <ErrorBox error={del.error} />
+          {use3d ? <Building3D units={slots} design={parseDesign(b.data.building.design)} selectedId={selectedId} marked={marked ?? undefined} onSelect={pick} onFail={(w) => setFailed(w ?? 'unknown error')} /> : <FloorPlan2D units={slots} selectedId={selectedId} marked={marked ?? undefined} onSelect={pick} />}
         </section>
         <div className="side">
           <ArrearsList d={d.data} cur={cur} onSelect={onSelect} selectedId={selectedId} />
         </div>
       </div>
       <TrendCard d={d.data} />
+      {spot && <AddAtSpotModal spot={spot} onClose={() => setSpot(null)} onAdded={onSelect} />}
+      {reporting && <ReportModal name={b.data.building.name} today={b.data.today} onClose={() => setReporting(false)} />}
+      {numbering && <NumberingModal current={b.data.building.numbering ?? null} onClose={() => setNumbering(false)} />}
       {designing && <Designer initial={parseDesign(b.data.building.design)} onClose={() => setDesigning(false)} />}
       <p className="muted small center">Today is {fmtDate(b.data.today)}</p>
     </div>

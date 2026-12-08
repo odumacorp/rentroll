@@ -4,11 +4,11 @@ import { api, assetUrl, openBillPdf, uploadPhotos } from '../api'
 import type { Bill, BillItem, BuildingResponse, Payment, UnitDetail } from '../types'
 import { BILL_LABEL, STATUS_COLOR, STATUS_LABEL, fmtDate, floorName, money, periodLabel } from '../util'
 import { IssueBillModal, PaymentModal } from './BillForms'
-import { AssignTenantModal, EditTenancyModal, EditUnitModal, MoveOutModal } from './UnitForms'
+import { AssignTenantModal, EditTenancyModal, EditUnitModal, MoveOutModal, TransferModal } from './UnitForms'
 import { Chip, ErrorBox, Spinner, useToast } from './ui'
 
 const BILL_COLOR = { paid: '#16a34a', partial: '#f59e0b', unpaid: '#eab308', overdue: '#dc2626' } as const
-type ModalKind = null | 'bill' | 'payment' | 'assign' | 'moveout' | 'edit-tenancy' | 'edit-unit'
+type ModalKind = null | 'bill' | 'payment' | 'assign' | 'moveout' | 'transfer' | 'edit-tenancy' | 'edit-unit'
 
 function Gallery({ d }: { d: UnitDetail }) {
   const qc = useQueryClient(), toast = useToast()
@@ -76,7 +76,7 @@ function BillRow({ b, payments, onPay, building }: { b: Bill & { items: BillItem
   )
 }
 
-export function UnitPanel({ unitId, onClose }: { unitId: number; onClose: () => void }) {
+export function UnitPanel({ unitId, onClose, onOpen }: { unitId: number; onClose: () => void; onOpen: (id: number) => void }) {
   const qc = useQueryClient(), toast = useToast()
   const building = qc.getQueryData<BuildingResponse>(['building'])
   const q = useQuery({ queryKey: ['unit', unitId], queryFn: () => api<UnitDetail>(`/units/${unitId}`) })
@@ -84,6 +84,11 @@ export function UnitPanel({ unitId, onClose }: { unitId: number; onClose: () => 
   const [payBill, setPayBill] = useState<number | null>(null)
   const [tab, setTab] = useState<'bills' | 'payments'>('bills')
   const delPay = useMutation({ mutationFn: (id: number) => api(`/payments/${id}`, { method: 'DELETE' }), onSuccess: () => { qc.invalidateQueries(); toast('Payment removed') } })
+  const delUnit = useMutation({
+    mutationFn: () => api(`/units/${unitId}`, { method: 'DELETE' }),
+    onSuccess: () => { toast('Unit deleted'); onClose(); qc.removeQueries({ queryKey: ['unit', unitId] }); qc.invalidateQueries() },
+    onError: (e: Error) => toast(e.message, 'err'),
+  })
   const d = q.data
   const cur = building?.building.currency ?? 'KES'
   const color = d ? STATUS_COLOR[d.summary.status] : '#94a3b8'
@@ -92,7 +97,7 @@ export function UnitPanel({ unitId, onClose }: { unitId: number; onClose: () => 
     <aside className="panel" aria-label="Unit details">
       <header className="panel-head" style={{ ['--c' as any]: color }}>
         <div>
-          <h2>Unit {d?.unit.label ?? '…'}{d && <button className="link rename" onClick={() => setModal('edit-unit')}>Rename</button>}</h2>
+          <h2>Unit {d?.unit.label ?? '…'}{d && !d.unit.removed_at && <button className="link rename" onClick={() => setModal('edit-unit')}>Rename</button>}</h2>
           {d && <p>{floorName(d.unit.floor)} · {d.unit.type}{d.unit.size_sqm ? ` · ${d.unit.size_sqm} m²` : ''}{d.list_price !== null ? ` · ${money(d.list_price, cur)}/month` : ''}</p>}
         </div>
         <div className="head-right">
@@ -104,7 +109,7 @@ export function UnitPanel({ unitId, onClose }: { unitId: number; onClose: () => 
       <ErrorBox error={q.error} />
       {d && (
         <div className="panel-body">
-          <Gallery d={d} />
+          {!d.unit.removed_at && <Gallery d={d} />}
 
           <section className="card tight">
             <div className="balance">
@@ -112,16 +117,17 @@ export function UnitPanel({ unitId, onClose }: { unitId: number; onClose: () => 
               {d.summary.overdue_amount > 0 && <div><small>Overdue</small><b className="neg">{money(d.summary.overdue_amount, cur)}<em> · {d.summary.oldest_days_overdue}d</em></b></div>}
               {d.summary.credit > 0 && <div><small>Credit</small><b className="pos">{money(d.summary.credit, cur)}</b></div>}
             </div>
-            <div className="actions">
+            {d.unit.removed_at ? <p className="muted small">This unit was deleted. Its records are kept here.</p> : <div className="actions">
               {d.lease ? (
                 <>
                   <button className="btn primary" onClick={() => setModal('bill')}>Issue bill</button>
                   <button className="btn" onClick={() => { setPayBill(null); setModal('payment') }}>Record payment</button>
+                  <button className="btn ghost" onClick={() => setModal('transfer')}>Move to another unit</button>
                   <button className="btn ghost" onClick={() => setModal('moveout')}>Move out</button>
                 </>
               ) : <button className="btn primary" onClick={() => setModal('assign')}>Assign new tenant</button>}
               <button className="btn ghost" onClick={() => setModal('edit-unit')}>Edit unit</button>
-            </div>
+            </div>}
           </section>
 
           {d.lease && d.tenant ? (
@@ -156,6 +162,12 @@ export function UnitPanel({ unitId, onClose }: { unitId: number; onClose: () => 
             ) : <p className="muted">No payments yet.</p>}
           </section>
 
+          {d.unit.removed_at ? null : d.lease || d.summary.balance > 0 ? (
+            <p className="muted small">To delete this unit, {d.lease ? 'move the tenant out' : 'settle the balance'} first.</p>
+          ) : (
+            <button className="link danger" disabled={delUnit.isPending} onClick={() => confirm(`Delete unit ${d.unit.label}? Its spot stays blank. Tenant and billing records are kept. This cannot be undone.`) && delUnit.mutate()}>Delete this unit</button>
+          )}
+
           {d.past_leases.length > 0 && (
             <section className="card"><h3>Previous tenants</h3>
               <ul className="plain">{d.past_leases.map((l) => <li key={l.id}>{l.tenant_name} <span className="muted">{fmtDate(l.start_date)} → {fmtDate(l.moved_out_on)} · deposit refunded {money(l.deposit_refunded, cur)}</span></li>)}</ul>
@@ -166,6 +178,7 @@ export function UnitPanel({ unitId, onClose }: { unitId: number; onClose: () => 
       {d && modal === 'bill' && <IssueBillModal unitId={d.unit.id} unitLabel={d.unit.label} onClose={() => setModal(null)} />}
       {d && modal === 'payment' && <PaymentModal unitId={d.unit.id} unitLabel={d.unit.label} bills={d.bills} defaultBillId={payBill} tenantPhone={d.tenant?.phone ?? null} daraja={!!building?.config.daraja} onClose={() => setModal(null)} />}
       {d && modal === 'assign' && <AssignTenantModal unit={d.unit} listPrice={d.list_price} onClose={() => setModal(null)} />}
+      {d && modal === 'transfer' && <TransferModal d={d} onClose={() => setModal(null)} onMoved={onOpen} />}
       {d && modal === 'moveout' && <MoveOutModal d={d} onClose={() => setModal(null)} />}
       {d && modal === 'edit-tenancy' && <EditTenancyModal d={d} onClose={() => setModal(null)} />}
       {d && modal === 'edit-unit' && <EditUnitModal d={d} onClose={() => setModal(null)} />}

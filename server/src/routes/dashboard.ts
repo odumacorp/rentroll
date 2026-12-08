@@ -18,7 +18,7 @@ dashboardRouter.get('/dashboard', wrap((req, res) => {
   const bid = req.auth.buildingId
   const today = todayStr()
   const period = today.slice(0, 7)
-  const units = db.prepare('SELECT * FROM units WHERE building_id = ?').all(bid) as any[]
+  const units = db.prepare('SELECT * FROM units WHERE building_id = ? AND removed_at IS NULL').all(bid) as any[]
 
   let occupied = 0, expectedRent = 0, outstanding = 0
   const overdue: any[] = []

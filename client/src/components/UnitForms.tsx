@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
-import type { Lease, Tenant, TenantRow, UnitDetail, UnitRow } from '../types'
-import { addMonths, money, parseNum, todayStr } from '../util'
+import type { BuildingResponse, Lease, Tenant, TenantRow, UnitDetail, UnitRow } from '../types'
+import { floorName, addMonths, money, parseNum, todayStr } from '../util'
 import { ErrorBox, Field, Modal, useToast } from './ui'
 import { UnitTypeSelect } from './UnitTypeSelect'
+import { typicalArea } from '../sizes'
 
 export function TenantFields({ v, set }: { v: { name: string; phone: string; email: string; national_id: string }; set: (p: Partial<typeof v>) => void }) {
   return (
@@ -130,19 +131,25 @@ export function MoveOutModal({ d, onClose }: { d: UnitDetail; onClose: () => voi
 export function EditUnitModal({ d, onClose }: { d: UnitDetail; onClose: () => void }) {
   const qc = useQueryClient(), toast = useToast()
   const u = d.unit
-  const [f, setF] = useState({ price: String(u.price ?? ''), label: u.label, type: u.type, size: u.size_sqm == null ? '' : String(u.size_sqm), notes: u.notes ?? '', wing: (u.wing ?? '') as '' | 'N' | 'E' | 'S' | 'W', water_mode: u.water_mode, water_flat: String(u.water_flat || ''), elec_mode: u.elec_mode, elec_flat: String(u.elec_flat || '') })
+  const [f, setF] = useState({ price: String(u.price ?? ''), label: u.label, type: u.type, size: u.size_sqm == null ? '' : String(u.size_sqm), width: u.width_m == null ? '' : String(u.width_m), length: u.length_m == null ? '' : String(u.length_m), notes: u.notes ?? '', wing: (u.wing ?? '') as '' | 'N' | 'E' | 'S' | 'W', balcony: u.balcony == null ? '' : u.balcony ? 'yes' : 'no', water_mode: u.water_mode, water_flat: String(u.water_flat || ''), elec_mode: u.elec_mode, elec_flat: String(u.elec_flat || '') })
+  const area = parseNum(f.width) && parseNum(f.length) ? Math.round(parseNum(f.width)! * parseNum(f.length)! * 10) / 10 : null
   const save = useMutation({
-    mutationFn: () => api(`/units/${u.id}`, { method: 'PUT', body: { price: f.price.trim() ? parseNum(f.price) : null, label: f.label, type: f.type, size_sqm: parseNum(f.size), notes: f.notes || null, wing: f.wing || null, water_mode: f.water_mode, water_flat: parseNum(f.water_flat) ?? 0, elec_mode: f.elec_mode, elec_flat: parseNum(f.elec_flat) ?? 0 } }),
+    mutationFn: () => api(`/units/${u.id}`, { method: 'PUT', body: { price: f.price.trim() ? parseNum(f.price) : null, label: f.label, type: f.type, size_sqm: area ?? parseNum(f.size), width_m: parseNum(f.width), length_m: parseNum(f.length), notes: f.notes || null, wing: f.wing || null, balcony: f.balcony ? f.balcony === 'yes' : null, water_mode: f.water_mode, water_flat: parseNum(f.water_flat) ?? 0, elec_mode: f.elec_mode, elec_flat: parseNum(f.elec_flat) ?? 0 } }),
     onSuccess: () => { qc.invalidateQueries(); toast('Unit updated'); onClose() },
   })
   const del = useMutation({ mutationFn: () => api(`/units/${u.id}`, { method: 'DELETE' }), onSuccess: () => { qc.invalidateQueries(); toast('Unit deleted'); onClose() } })
   return (
-    <Modal title={`Edit unit ${u.label}`} onClose={onClose} footer={<>{!d.lease && !d.bills.length && !d.past_leases.length && <button className="btn ghost danger" style={{ marginRight: 'auto' }} onClick={() => confirm(`Delete unit ${u.label}?`) && del.mutate()}>Delete unit</button>}<button className="btn primary" onClick={() => save.mutate()} disabled={save.isPending || !f.label.trim() || !f.type.trim() || (!!f.price.trim() && parseNum(f.price) === null)}>Save</button></>}>
+    <Modal title={`Edit unit ${u.label}`} onClose={onClose} footer={<>{!d.lease && !(d.summary.balance > 0) && <button className="btn ghost danger" style={{ marginRight: 'auto' }} onClick={() => confirm(`Delete unit ${u.label}? Tenant and billing records are kept.`) && del.mutate()}>Delete unit</button>}<button className="btn primary" onClick={() => save.mutate()} disabled={save.isPending || !f.label.trim() || !f.type.trim() || (!!f.price.trim() && parseNum(f.price) === null)}>Save</button></>}>
       <div className="grid3">
         <Field label="Unit name"><input value={f.label} maxLength={12} onChange={(e) => setF({ ...f, label: e.target.value })} /></Field>
         <Field label="Type"><UnitTypeSelect value={f.type} onChange={(type) => setF((x) => ({ ...x, type }))} /></Field>
-        <Field label="Size (m²)"><input inputMode="decimal" value={f.size} onChange={(e) => setF({ ...f, size: e.target.value })} /></Field>
+        <Field label="Size (m²)" hint={area !== null ? 'From width × length' : f.size.trim() ? undefined : `Estimate: ${typicalArea(f.type)} m²`}><input inputMode="decimal" disabled={area !== null} value={area ?? f.size} onChange={(e) => setF({ ...f, size: e.target.value })} /></Field>
+        <Field label="Width (m)" hint="Front of the unit, shown in 3D"><input inputMode="decimal" value={f.width} onChange={(e) => setF({ ...f, width: e.target.value })} /></Field>
+        <Field label="Length (m)"><input inputMode="decimal" value={f.length} onChange={(e) => setF({ ...f, length: e.target.value })} /></Field>
       </div>
+      <Field label="Balcony" hint={f.type.toLowerCase() === 'shop' ? 'Shops have an awning instead of a balcony' : 'Shown on multi-side building styles'}>
+        <select value={f.balcony} onChange={(e) => setF({ ...f, balcony: e.target.value })}><option value="">Same as building design</option><option value="yes">Has a balcony</option><option value="no">No balcony</option></select>
+      </Field>
       <Field label="Wing (multi-side building styles)"><select value={f.wing} onChange={(e) => setF({ ...f, wing: e.target.value as any })}><option value="">Automatic</option><option value="N">North</option><option value="E">East</option><option value="S">South</option><option value="W">West</option></select></Field>
       <Field label="Monthly price for this unit (KES)" hint={d.standard_price === null ? 'No standard price for this type yet. Set one under Settings.' : `Leave empty to use the standard ${u.type} price, ${money(d.standard_price)}.${d.lease ? ' The current lease keeps its rent.' : ''}`}>
         <input inputMode="decimal" value={f.price} placeholder={d.standard_price === null ? '' : String(d.standard_price)} onChange={(e) => setF({ ...f, price: e.target.value })} />
@@ -156,6 +163,68 @@ export function EditUnitModal({ d, onClose }: { d: UnitDetail; onClose: () => vo
       </div>
       <Field label="Notes"><textarea rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
       <ErrorBox error={save.error} />
+    </Modal>
+  )
+}
+
+/** Builds a new unit into the blank spot a deleted one left. */
+export function AddAtSpotModal({ spot, onClose, onAdded }: { spot: { id: number; floor: number }; onClose: () => void; onAdded: (unitId: number) => void }) {
+  const qc = useQueryClient(), toast = useToast()
+  const [type, setType] = useState('1BR')
+  const add = useMutation({
+    mutationFn: () => api<{ created: string[]; units: UnitRow[] }>('/units', { body: { kind: type.toLowerCase() === 'shop' ? 'shop' : 'apartment', count: 1, floor: spot.floor, type: type.trim() || '1BR', fill: [spot.id] } }),
+    onSuccess: async (r) => {
+      await qc.invalidateQueries()
+      toast(`Added ${r.created[0]}`)
+      onClose()
+      const unit = r.units.find((u) => u.label === r.created[0])
+      if (unit) onAdded(unit.id)
+    },
+  })
+  return (
+    <Modal title={`Add a unit · ${floorName(spot.floor)}`} onClose={onClose} footer={<button className="btn primary" disabled={add.isPending} onClick={() => add.mutate()}>{add.isPending ? 'Adding…' : 'Add unit'}</button>}>
+      <Field label="Type"><UnitTypeSelect value={type} onChange={setType} /></Field>
+      <p className="muted small">The new unit takes this empty spot and starts as vacant.</p>
+      <ErrorBox error={add.error} />
+    </Modal>
+  )
+}
+
+/** Moves the tenant to a vacant unit in the same property. */
+export function TransferModal({ d, onClose, onMoved }: { d: UnitDetail; onClose: () => void; onMoved: (unitId: number) => void }) {
+  const qc = useQueryClient(), toast = useToast()
+  // taken once: after the move this unit reloads with no tenant while the dialog is still open
+  const [{ lease, tenant }] = useState(() => ({ lease: d.lease as Lease, tenant: d.tenant as Tenant }))
+  const q = useQuery({ queryKey: ['building'], queryFn: () => api<BuildingResponse>('/building') })
+  const vacant = (q.data?.units ?? []).filter((u) => u.status === 'vacant' && !(u.balance > 0) && u.id !== d.unit.id)
+  const [to, setTo] = useState<number | ''>('')
+  const [date, setDate] = useState(todayStr())
+  const [rentEdit, setRent] = useState<string | null>(null)
+  const [deposit, setDeposit] = useState(String(lease.deposit))
+  const target = vacant.find((u) => u.id === to)
+  const rent = rentEdit ?? String(target?.list_price ?? lease.monthly_rent)
+  const move = useMutation({
+    mutationFn: () => api(`/leases/${lease.id}/transfer`, { body: { unit_id: to, date, monthly_rent: parseNum(rent) ?? 0, deposit: parseNum(deposit) ?? 0 } }),
+    onSuccess: async () => { await qc.invalidateQueries(); toast(`${tenant.name} moved to ${target?.label}`); onClose(); onMoved(Number(to)) },
+  })
+  const owes = d.summary.balance > 0
+  return (
+    <Modal title={`Move ${tenant.name} from ${d.unit.label}`} onClose={onClose} footer={<button className="btn primary" disabled={!to || !date || owes || parseNum(rent) === null || parseNum(deposit) === null || move.isPending} onClick={() => move.mutate()}>{move.isPending ? 'Moving…' : 'Move tenant'}</button>}>
+      {owes && <div className="warn">Money is still owed on {d.unit.label}. Record the payment before moving the tenant.</div>}
+      {!vacant.length && <div className="warn">There is no vacant unit to move to.</div>}
+      <Field label="Move to">
+        <select value={to} onChange={(e) => { setTo(e.target.value ? Number(e.target.value) : ''); setRent(null) }}>
+          <option value="">Choose a vacant unit…</option>
+          {vacant.map((u) => <option key={u.id} value={u.id}>{u.label} · {floorName(u.floor)} · {u.type}{u.list_price !== null ? ` · ${money(u.list_price)}` : ''}</option>)}
+        </select>
+      </Field>
+      <div className="grid2">
+        <Field label="Move date"><input type="date" value={date} min={lease.start_date} onChange={(e) => setDate(e.target.value)} /></Field>
+        <Field label="New monthly rent (KES)"><input inputMode="decimal" value={rent} onChange={(e) => setRent(e.target.value)} /></Field>
+        <Field label="Deposit held (KES)" hint={`Currently ${money(lease.deposit)}`}><input inputMode="decimal" value={deposit} onChange={(e) => setDeposit(e.target.value)} /></Field>
+      </div>
+      <p className="muted small">The old tenancy is kept in history. Any credit moves with the tenant. If this month is already billed on {d.unit.label}, don’t bill the new unit for it again.</p>
+      <ErrorBox error={move.error} />
     </Modal>
   )
 }

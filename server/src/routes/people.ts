@@ -85,11 +85,41 @@ peopleRouter.put('/tenants/:id', wrap((req, res) => {
   res.json(db.prepare('SELECT * FROM tenants WHERE id = ?').get(t.id))
 }))
 
+// Tenant records are kept for future reference: they can be edited, never deleted.
 peopleRouter.delete('/tenants/:id', wrap((req, res) => {
+  ownedTenant(Number(req.params.id), req.auth.landlordId)
+  throw new HttpError(409, 'Tenant records are kept for future reference and cannot be deleted.')
+}))
+
+// the full record: every tenancy, past and present, across the landlord's properties
+peopleRouter.get('/tenancies', wrap((req, res) => {
+  res.json(db.prepare(`SELECT l.id, l.active, l.start_date, l.end_date, l.moved_out_on, l.monthly_rent, l.deposit, l.deposit_refunded, l.deposit_deductions, l.move_out_note,
+      t.id AS tenant_id, t.name, t.phone, t.email, t.national_id, u.label AS unit_label, b.name AS building_name
+    FROM leases l JOIN tenants t ON t.id = l.tenant_id JOIN units u ON u.id = l.unit_id JOIN buildings b ON b.id = u.building_id
+    WHERE t.landlord_id = ? ORDER BY l.active, COALESCE(l.moved_out_on, l.start_date) DESC, l.id DESC`).all(req.auth.landlordId))
+}))
+
+// payment and bill records across the landlord's properties, deleted units included
+peopleRouter.get('/history/payments', wrap((req, res) => {
+  res.json(db.prepare(`SELECT p.id, p.paid_at, p.amount, p.method, p.reference, bl.period, t.name, u.label AS unit_label, b.name AS building_name
+    FROM payments p JOIN units u ON u.id = p.unit_id JOIN buildings b ON b.id = u.building_id
+    LEFT JOIN leases l ON l.id = p.lease_id LEFT JOIN tenants t ON t.id = l.tenant_id LEFT JOIN bills bl ON bl.id = p.bill_id
+    WHERE b.landlord_id = ? ORDER BY p.paid_at DESC, p.id DESC`).all(req.auth.landlordId))
+}))
+peopleRouter.get('/history/bills', wrap((req, res) => {
+  res.json(db.prepare(`SELECT bl.id, bl.period, bl.issue_date, bl.due_date, bl.total,
+      COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = bl.id), 0) AS paid, t.name, u.label AS unit_label, b.name AS building_name
+    FROM bills bl JOIN units u ON u.id = bl.unit_id JOIN buildings b ON b.id = u.building_id JOIN leases l ON l.id = bl.lease_id JOIN tenants t ON t.id = l.tenant_id
+    WHERE b.landlord_id = ? ORDER BY bl.period DESC, bl.id DESC`).all(req.auth.landlordId))
+}))
+
+// every tenancy this person has had, across properties
+peopleRouter.get('/tenants/:id/history', wrap((req, res) => {
   const t = ownedTenant(Number(req.params.id), req.auth.landlordId)
-  if (db.prepare('SELECT 1 FROM leases WHERE tenant_id = ?').get(t.id)) throw new HttpError(409, 'This tenant has lease history and cannot be deleted. Move them out instead.')
-  db.prepare('DELETE FROM tenants WHERE id = ?').run(t.id)
-  res.json({ ok: true })
+  res.json(db.prepare(`SELECT l.id, l.active, l.start_date, l.end_date, l.moved_out_on, l.monthly_rent, l.deposit, l.deposit_refunded, l.deposit_deductions, l.move_out_note,
+      u.label AS unit_label, b.name AS building_name
+    FROM leases l JOIN units u ON u.id = l.unit_id JOIN buildings b ON b.id = u.building_id
+    WHERE l.tenant_id = ? ORDER BY l.id DESC`).all(t.id))
 }))
 
 // ---------- tenant groups ----------
@@ -149,6 +179,28 @@ peopleRouter.put('/leases/:id', wrap((req, res) => {
   if (b.end_date && b.end_date < b.start_date) throw new HttpError(400, 'Lease end is before its start')
   db.prepare('UPDATE leases SET start_date=?, end_date=?, monthly_rent=?, deposit=? WHERE id=?').run(b.start_date, b.end_date || null, b.monthly_rent, b.deposit, l.id)
   res.json({ ok: true })
+}))
+
+// Transfer: the tenant moves to a vacant unit. The old tenancy is closed and kept; deposit and credit go with them.
+peopleRouter.post('/leases/:id/transfer', wrap((req, res) => {
+  const l = db.prepare('SELECT l.*, u.label FROM leases l JOIN units u ON u.id = l.unit_id WHERE l.id = ? AND u.building_id = ?').get(Number(req.params.id), req.auth.buildingId) as any
+  if (!l || !l.active) throw new HttpError(404, 'Active lease not found')
+  const b = z.object({ unit_id: z.number().int(), date: date.default(todayStr()), monthly_rent: z.number().min(0), deposit: z.number().min(0) }).parse(req.body)
+  const to = ownedUnit(b.unit_id, req.auth.buildingId)
+  if (to.id === l.unit_id) throw new HttpError(400, 'Choose a different unit')
+  if (activeLease(to.id)) throw new HttpError(409, `${to.label} already has a tenant`)
+  if (billsForUnit(to.id).some((x) => x.balance > 0)) throw new HttpError(409, `${to.label} still has money owed by a former tenant. Settle it first.`)
+  if (billsForUnit(l.unit_id).some((x) => x.balance > 0)) throw new HttpError(409, `Money is still owed on ${l.label}. Record the payment before moving the tenant.`)
+  if (b.date < l.start_date) throw new HttpError(400, 'The move date is before the tenancy started')
+  const lease = tx(() => {
+    db.prepare('UPDATE leases SET active = 0, moved_out_on = ?, end_date = ?, move_out_note = ? WHERE id = ?')
+      .run(b.date, b.date, `Moved to unit ${to.label}; deposit carried over`, l.id)
+    const id = db.prepare('INSERT INTO leases (unit_id, tenant_id, start_date, end_date, monthly_rent, deposit) VALUES (?,?,?,?,?,?)')
+      .run(to.id, l.tenant_id, b.date, l.end_date && l.end_date > b.date ? l.end_date : null, b.monthly_rent, b.deposit).lastInsertRowid
+    db.prepare('UPDATE payments SET unit_id = ?, lease_id = ? WHERE unit_id = ? AND lease_id = ? AND bill_id IS NULL').run(to.id, id, l.unit_id, l.id)
+    return db.prepare('SELECT * FROM leases WHERE id = ?').get(id)
+  })
+  res.json(lease)
 }))
 
 // Move-out: end lease, mark unit vacant, settle the deposit.

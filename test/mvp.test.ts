@@ -229,11 +229,17 @@ describe('tenant groups and bulk edit', () => {
     ok(await api.call('DELETE', `/tenant-groups/${g.id}`, undefined, { token: A }))
     assert.ok((await api.call('GET', '/tenants', undefined, { token: A })).body.filter((t: any) => ids.includes(t.id)).every((t: any) => t.group_id === null), 'deleting a group ungroups its tenants')
   })
-  test('tenants with lease history cannot be deleted; unassigned ones can', async () => {
+  test('tenant records are never deleted, and tenancy history is kept', async () => {
     const t = (await api.call('GET', '/tenants', undefined, { token: A })).body.find((x: any) => x.unit_label === 'A1')
     assert.equal((await api.call('DELETE', `/tenants/${t.id}`, undefined, { token: A })).status, 409)
     const fresh = (await api.call('POST', '/tenants', { name: 'Walk-in' }, { token: A })).body
-    ok(await api.call('DELETE', `/tenants/${fresh.id}`, undefined, { token: A }))
+    assert.equal((await api.call('DELETE', `/tenants/${fresh.id}`, undefined, { token: A })).status, 409, 'even without a lease')
+    const h = await api.call('GET', `/tenants/${t.id}/history`, undefined, { token: A }); ok(h)
+    assert.ok(h.body.length >= 1 && h.body[0].unit_label)
+    assert.equal((await api.call('GET', `/tenants/${t.id}/history`, undefined, { token: B })).status, 404)
+    const all = await api.call('GET', '/tenancies', undefined, { token: A }); ok(all)
+    assert.ok(all.body.some((r: any) => r.tenant_id === t.id && r.unit_label === 'A1'))
+    assert.ok(!(await api.call('GET', '/tenancies', undefined, { token: B })).body.some((r: any) => r.tenant_id === t.id), 'private to the landlord')
   })
 })
 
@@ -300,9 +306,138 @@ describe('plot design, layout and adding units', () => {
     const g1 = await unitByLabel('G1')
     assert.equal((await api.call('DELETE', `/units/${g1.id}`, undefined, { token: A })).status, 409)
   })
+  test('deleting leaves a blank spot that a new unit can fill', async () => {
+    const get = async () => (await api.call('GET', '/building', undefined, { token: A })).body
+    const added = await api.call('POST', '/units', { kind: 'apartment', count: 3, floor: 6, wing: 'N' }, { token: A }); ok(added)
+    const [x, y, z] = added.body.units.filter((u: any) => u.floor === 6)
+    const g1 = await unitByLabel('G1')
+    assert.equal((await api.call('POST', '/units/delete', { ids: [x.id] }, { token: B })).status, 404, 'other landlords blocked')
+    const r = await api.call('POST', '/units/delete', { ids: [x.id, y.id, g1.id] }, { token: A }); ok(r)
+    assert.deepEqual(r.body, { deleted: [x.label, y.label], kept: ['G1'] })
+    let b = await get()
+    const blanks = b.blanks.filter((s: any) => s.floor === 6)
+    assert.deepEqual(blanks.map((s: any) => [s.position, s.wing]), [[x.position, 'N'], [y.position, 'N']])
+    assert.equal(b.units.find((u: any) => u.id === z.id).position, z.position, 'neighbours do not move')
+    ok(await api.call('POST', '/units', { kind: 'apartment', count: 1, floor: 6, wing: 'N', fill: [blanks[1].id] }, { token: A }))
+    b = await get()
+    assert.deepEqual(b.blanks.filter((s: any) => s.floor === 6).map((s: any) => s.position), [x.position])
+    assert.ok(b.units.some((u: any) => u.floor === 6 && u.position === y.position))
+  })
+  test('undo an add, and start a floor again', async () => {
+    const get = async () => (await api.call('GET', '/building', undefined, { token: A })).body
+    const on = async (floor: number) => { const b = await get(); return { units: b.units.filter((u: any) => u.floor === floor), blanks: b.blanks.filter((s: any) => s.floor === floor) } }
+    ok(await api.call('POST', '/units', { kind: 'apartment', count: 2, floor: 8 }, { token: A }))
+    const [first, second] = (await on(8)).units
+    ok(await api.call('DELETE', `/units/${first.id}`, undefined, { token: A }))
+    const spot = (await on(8)).blanks[0]
+    const add = await api.call('POST', '/units', { kind: 'apartment', count: 2, floor: 8, fill: [spot.id] }, { token: A }); ok(add)
+    assert.deepEqual(add.body.filled, [add.body.created[0]])
+    const ids = add.body.created.map((l: string) => add.body.units.find((u: any) => u.label === l).id)
+    ok(await api.call('POST', '/units/delete', { ids, no_spot: [ids[1]] }, { token: A }))
+    let f = await on(8)
+    assert.deepEqual(f.units.map((u: any) => u.id), [second.id], 'undo removes the new units')
+    assert.deepEqual(f.blanks.map((s: any) => s.position), [spot.position], 'and restores only the spot that was filled')
+
+    ok(await api.call('POST', `/units/${second.id}/lease`, { tenant: { name: 'Stays Put' }, start_date: iso(today), monthly_rent: 1000, deposit: 0 }, { token: A }))
+    ok(await api.call('POST', '/units', { kind: 'apartment', count: 3, floor: 8 }, { token: A }))
+    assert.equal((await api.call('POST', '/floors/reset', { floors: [] }, { token: A })).status, 400)
+    const r = await api.call('POST', '/floors/reset', { floors: [8] }, { token: A }); ok(r)
+    assert.equal(r.body.deleted.length, 3); assert.deepEqual(r.body.kept, [second.label])
+    f = await on(8)
+    assert.equal(f.units.length, 1); assert.equal(f.blanks.length, 0)
+  })
+  test('a vacated unit can be deleted and its records survive', async () => {
+    const added = await api.call('POST', '/units', { kind: 'apartment', count: 1, floor: 7 }, { token: A }); ok(added)
+    const u = added.body.units.find((x: any) => x.floor === 7)
+    const lease = await api.call('POST', `/units/${u.id}/lease`, { tenant: { name: 'Past Person' }, start_date: iso(today), monthly_rent: 1000, deposit: 0 }, { token: A }); ok(lease)
+    const occupied = await api.call('DELETE', `/units/${u.id}`, undefined, { token: A })
+    assert.equal(occupied.status, 409); assert.match(occupied.body.error, /Move them out/)
+    ok(await api.call('POST', `/leases/${lease.body.id}/move-out`, { deposit_refunded: 0, deposit_deductions: 0 }, { token: A }))
+    ok(await api.call('DELETE', `/units/${u.id}`, undefined, { token: A }))
+    assert.equal(await unitByLabel(u.label), undefined, 'gone from the building')
+    const detail = await api.call('GET', `/units/${u.id}`, undefined, { token: A }); ok(detail)
+    assert.equal(detail.body.past_leases[0].tenant_name, 'Past Person')
+    const t = (await api.call('GET', '/tenants', undefined, { token: A })).body.find((x: any) => x.name === 'Past Person')
+    assert.equal((await api.call('GET', `/tenants/${t.id}/history`, undefined, { token: A })).body[0].unit_label, u.label)
+    assert.equal((await api.call('POST', `/units/${u.id}/lease`, { tenant_id: t.id, start_date: iso(today), monthly_rent: 1, deposit: 0 }, { token: A })).status, 404, 'no new tenant in a deleted unit')
+  })
   test('layout editor keeps units with history and rejects duplicates', async () => {
     const dup = await api.call('PUT', '/building/layout', { floors: [['A1', 'a1']] }, { token: A }); assert.equal(dup.status, 400)
     const drop = await api.call('PUT', '/building/layout', { floors: [['G1']] }, { token: A }); assert.equal(drop.status, 409); assert.match(drop.body.error, /history/)
+  })
+})
+
+describe('moving a tenant and extracting history', () => {
+  test('transfer to a vacant unit keeps history and carries credit', async () => {
+    ok(await api.call('POST', '/units', { kind: 'apartment', count: 2, floor: 9 }, { token: A }))
+    const [from, to] = (await api.call('GET', '/building', undefined, { token: A })).body.units.filter((u: any) => u.floor === 9)
+    const lease = await api.call('POST', `/units/${from.id}/lease`, { tenant: { name: 'Mover' }, start_date: iso(today), monthly_rent: 1000, deposit: 500 }, { token: A }); ok(lease)
+    ok(await api.call('POST', '/payments', { unit_id: from.id, amount: 250, method: 'cash', paid_at: iso(today) }, { token: A }))
+    const move = (unit_id: number, token = A) => api.call('POST', `/leases/${lease.body.id}/transfer`, { unit_id, date: iso(today), monthly_rent: 1200, deposit: 500 }, { token })
+    assert.equal((await move(from.id)).status, 400)
+    assert.equal((await move((await unitByLabel('A1')).id)).status, 409, 'occupied')
+    assert.equal((await move(to.id, B)).status, 404)
+    ok(await move(to.id))
+    const next = (await api.call('GET', `/units/${to.id}`, undefined, { token: A })).body
+    assert.equal(next.tenant.name, 'Mover'); assert.equal(next.lease.monthly_rent, 1200); assert.equal(next.summary.credit, 250)
+    const prev = (await api.call('GET', `/units/${from.id}`, undefined, { token: A })).body
+    assert.equal(prev.lease ?? null, null); assert.equal(prev.summary.credit, 0)
+    assert.match(prev.past_leases[0].move_out_note, new RegExp(`Moved to unit ${to.label}`))
+    assert.equal((await move(to.id)).status, 404, 'the old tenancy is closed')
+  })
+  test('payment and bill history is private to the landlord', async () => {
+    for (const kind of ['payments', 'bills']) {
+      const mine = await api.call('GET', `/history/${kind}`, undefined, { token: A }); ok(mine)
+      assert.ok(mine.body.length > 0 && mine.body[0].unit_label && mine.body[0].building_name)
+      const other = (await api.call('GET', `/history/${kind}`, undefined, { token: B })).body
+      assert.ok(!other.some((r: any) => mine.body.some((m: any) => m.id === r.id)))
+    }
+  })
+})
+
+describe('boundary fence', () => {
+  test('the fence choice is saved with the design', async () => {
+    const design = { template: 'wings', sides: { N: true, E: false, S: false, W: false }, palette: 'brick', balconies: true, roofFeatures: true, wall: true, fence: 'wall', garden: true, gate: 'S', extra: 0 }
+    ok(await api.call('PUT', '/building/design', { design }, { token: B }))
+    assert.equal(JSON.parse((await api.call('GET', '/building', undefined, { token: B })).body.building.design).fence, 'wall')
+    assert.equal((await api.call('PUT', '/building/design', { design: { ...design, fence: 'hedge' } }, { token: B })).status, 400)
+  })
+})
+
+describe('numbering scheme', () => {
+  const set = (body: object) => api.call('PUT', '/building/numbering', body, { token: B })
+  const labels = async () => (await api.call('GET', '/building', undefined, { token: B })).body.units.map((u: any) => u.label)
+  test('new units follow it, existing ones can be renamed', async () => {
+    const before = await labels()
+    for (const bad of ['{n}', '{floor}', 'A', '{letter}{n}!']) assert.equal((await set({ pattern: bad })).status, 400, bad)
+    ok(await set({ pattern: 'K-{floor}{nn}' }))
+    assert.deepEqual(await labels(), before, 'saving alone renames nothing')
+    const added = await api.call('POST', '/units', { kind: 'apartment', count: 2, floor: 7 }, { token: B }); ok(added)
+    assert.deepEqual(added.body.created, ['K-701', 'K-702'])
+    const names = await labels()
+    const preview = await set({ pattern: '{seq}', renumber: true, preview: true }); ok(preview)
+    assert.equal(preview.body.changes.at(-1).to, String(names.length))
+    assert.deepEqual(await labels(), names, 'a preview renames nothing')
+    ok(await set({ pattern: '{seq}', renumber: true }))
+    assert.deepEqual((await labels()).sort(), names.map((_: string, i: number) => String(i + 1)).sort())
+  })
+})
+
+describe('owner report', () => {
+  test('PDF for a range of months; bad ranges refused', async () => {
+    const now = iso(today).slice(0, 7)
+    const back = new Date(today.getFullYear(), today.getMonth() - 5, 1)
+    const from = iso(back).slice(0, 7)
+    const get = (q: string, token = A) => api.call('GET', `/report.pdf?${q}`, undefined, { token })
+    const r = await get(`from=${from}&to=${now}`); ok(r)
+    assert.match(r.type ?? '', /pdf/)
+    assert.equal(new TextDecoder().decode(r.raw!.slice(0, 5)), '%PDF-')
+    ok(await get(`from=${now}&to=${now}`, B), 'a building with no history still gets a report')
+    assert.equal((await get(`from=${now}&to=${from}`)).status, 400)
+    assert.equal((await get(`from=${now}&to=${nextPeriod()}`)).status, 400)
+    assert.equal((await get(`from=2000-01&to=${now}`)).status, 400)
+    assert.equal((await get('from=junk&to=junk')).status, 400)
+    assert.equal((await api.call('GET', `/report.pdf?from=${now}&to=${now}`)).status, 401)
   })
 })
 
@@ -321,6 +456,26 @@ describe('unit names and prices', () => {
     u = await unitByLabel('A4')
     assert.equal(u.price, null); assert.equal(u.list_price, 17000)
     assert.equal((await put({ type_prices: [{ type: '1BR', rent: -5 }] })).status, 400)
+  })
+  test('balcony can be set per unit', async () => {
+    const u = await unitByLabel('A4')
+    assert.equal(u.balcony, null, 'follows the building by default')
+    const save = async (extra: any) => { ok(await api.call('PUT', `/units/${u.id}`, body(u, extra), { token: A })); return (await unitByLabel('A4')).balcony }
+    assert.equal(await save({ balcony: false }), 0)
+    assert.equal(await save({}), 0, 'omitting it keeps it')
+    assert.equal(await save({ balcony: true }), 1)
+    assert.equal(await save({ balcony: null }), null)
+  })
+  test('owner can set width and length; a blank spot remembers the size', async () => {
+    ok(await api.call('POST', '/units', { kind: 'apartment', count: 1, floor: 10, type: '2BR' }, { token: A }))
+    const u = (await api.call('GET', '/building', undefined, { token: A })).body.units.find((x: any) => x.floor === 10)
+    ok(await api.call('PUT', `/units/${u.id}`, body(u, { width_m: 9, length_m: 7 }), { token: A }))
+    ok(await api.call('PUT', `/units/${u.id}`, body(u), { token: A }))
+    assert.equal((await unitByLabel(u.label)).width_m, 9, 'omitting keeps it')
+    assert.equal((await api.call('PUT', `/units/${u.id}`, body(u, { width_m: 0 }), { token: A })).status, 400)
+    ok(await api.call('DELETE', `/units/${u.id}`, undefined, { token: A }))
+    const spot = (await api.call('GET', '/building', undefined, { token: A })).body.blanks.find((s: any) => s.floor === 10)
+    assert.deepEqual([spot.type, spot.width_m, spot.length_m], ['2BR', 9, 7])
   })
   test('rename: duplicates refused, swaps allowed, other landlords blocked', async () => {
     const a1 = await unitByLabel('A1'), a2 = await unitByLabel('A2')

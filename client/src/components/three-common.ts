@@ -46,6 +46,14 @@ export const paverTexture = (rx: number, ry: number) => canvasTex('paver', 64, 6
   for (let i = 0; i <= 64; i += 16) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 64); g.moveTo(0, i); g.lineTo(64, i); g.stroke() }
 }, rx, ry)
 
+/** Chain-link mesh on a clear background. */
+export const wireTexture = (rx: number, ry: number) => canvasTex('wire', 64, 64, (g) => {
+  g.strokeStyle = '#5b6672'; g.lineWidth = 4
+  for (let i = -64; i <= 64; i += 32) {
+    g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 64, 64); g.moveTo(i + 64, 0); g.lineTo(i, 64); g.stroke()
+  }
+}, rx, ry)
+
 export function labelTexture(label: string, sub: string, dark: boolean): THREE.CanvasTexture {
   const c = document.createElement('canvas')
   c.width = 256; c.height = 128
@@ -61,3 +69,27 @@ export function labelTexture(label: string, sub: string, dark: boolean): THREE.C
 }
 
 export const isDarkText = (s: UnitStatus) => s === 'occupied_billed' || s === 'vacant'
+
+/** Small white chip naming the unit type, drawn once per type. `ratio` is its width ÷ height. */
+const typeTags = new Map<string, { map: THREE.CanvasTexture; ratio: number }>()
+export function typeTag(type: string) {
+  const hit = typeTags.get(type)
+  if (hit) return hit
+  const text = type.length > 12 ? type.slice(0, 11) + '…' : type
+  const c = document.createElement('canvas')
+  const g = c.getContext('2d')!
+  const font = '700 40px system-ui, sans-serif'
+  g.font = font
+  c.width = Math.ceil(g.measureText(text).width) + 28
+  c.height = 56
+  g.fillStyle = 'rgba(255,255,255,.95)'; g.fillRect(0, 0, c.width, c.height)
+  g.strokeStyle = '#334155'; g.lineWidth = 4; g.strokeRect(2, 2, c.width - 4, c.height - 4)
+  g.font = font; g.fillStyle = '#0f172a'; g.textAlign = 'center'; g.textBaseline = 'middle'
+  g.fillText(text, c.width / 2, c.height / 2 + 2)
+  const map = new THREE.CanvasTexture(c)
+  map.colorSpace = THREE.SRGBColorSpace
+  map.anisotropy = 4
+  const tag = { map, ratio: c.width / c.height }
+  typeTags.set(type, tag)
+  return tag
+}

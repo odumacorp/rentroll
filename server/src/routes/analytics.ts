@@ -92,7 +92,7 @@ adminRouter.get('/admin/overview', ...A, wrap((req, res) => {
   const group = (sql: string) => (db.prepare(sql).all(from) as any[]).map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, typeof v === 'number' ? v : v])))
   const live = n((db.prepare("SELECT COUNT(DISTINCT visitor) c FROM events WHERE ts >= datetime('now', '-5 minutes')").get() as any).c)
   const usage = db.prepare(`SELECT (SELECT COUNT(*) FROM landlords) landlords, (SELECT COUNT(*) FROM landlords WHERE created_at >= ?) new_landlords,
-      (SELECT COUNT(*) FROM buildings) buildings, (SELECT COUNT(*) FROM units) units, (SELECT COUNT(*) FROM leases WHERE active = 1) tenants,
+      (SELECT COUNT(*) FROM buildings) buildings, (SELECT COUNT(*) FROM units WHERE removed_at IS NULL) units, (SELECT COUNT(*) FROM leases WHERE active = 1) tenants,
       (SELECT COUNT(*) FROM bills) bills, (SELECT COUNT(*) FROM payments) payments, (SELECT COUNT(*) FROM messages) messages`).get(from)
 
   res.json({

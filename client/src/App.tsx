@@ -48,20 +48,21 @@ export default function App() {
   if (!authed) return <Landing onDone={() => setAuthed(true)} />
   if (!me.data || me.data.is_admin) return <div className="spinner">Loading…</div>
   const openUnit = (id: number | null) => setUnitId(id)
+  const goTab = (t: Tab) => { setUnitId(null); setTab(t) } // the unit panel belongs to the page it was opened from
 
   return (
     <div className={'app' + (unitId ? ' with-panel' : '')}>
       <header className="topbar">
         <div className="brand"><button className="logo-btn" aria-label="Go to the building view" onClick={() => { setTab('home'); setUnitId(null); window.scrollTo({ top: 0, behavior: 'smooth' }) }}><span className="logo">▦</span></button>
           <div className="switcher">
-            <select aria-label="Property" value={bid ?? props.data?.current ?? ''} onChange={(e) => e.target.value === 'add' ? setTab('properties') : switchTo(Number(e.target.value))}>
+            <select aria-label="Property" value={bid ?? props.data?.current ?? ''} onChange={(e) => e.target.value === 'add' ? goTab('properties') : switchTo(Number(e.target.value))}>
               {(props.data?.buildings ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}{p.location ? ` · ${p.location}` : ''}</option>)}
               <option value="add">⊕ All properties / add…</option>
             </select>
           </div>
         </div>
         <nav className="tabs" aria-label="Main">
-          {TABS.map(([t, label, icon]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}><span aria-hidden>{icon}</span>{label}</button>)}
+          {TABS.map(([t, label, icon]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => goTab(t)}><span aria-hidden>{icon}</span>{label}</button>)}
         </nav>
       </header>
       <main className="main" key={bid ?? 'default'}>
@@ -74,7 +75,7 @@ export default function App() {
       {unitId !== null && (
         <>
           <div className="scrim" onClick={() => setUnitId(null)} />
-          <UnitPanel key={unitId} unitId={unitId} onClose={() => setUnitId(null)} />
+          <UnitPanel key={unitId} unitId={unitId} onClose={() => setUnitId(null)} onOpen={setUnitId} />
         </>
       )}
     </div>

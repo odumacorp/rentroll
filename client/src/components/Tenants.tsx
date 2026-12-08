@@ -96,6 +96,8 @@ function BulkEditModal({ rows, groups, onClose, onDone }: { rows: TenantRow[]; g
   )
 }
 
+interface Tenancy { id: number; active: number; unit_label: string; building_name: string; start_date: string; moved_out_on: string | null; monthly_rent: number; deposit: number; deposit_refunded: number; deposit_deductions: number; move_out_note: string | null }
+
 function TenantModal({ t, groups, onClose }: { t: Partial<TenantRow>; groups: TenantGroup[]; onClose: () => void }) {
   const qc = useQueryClient(), toast = useToast()
   const [f, setF] = useState({ name: t.name ?? '', phone: t.phone ?? '', email: t.email ?? '', national_id: t.national_id ?? '' })
@@ -104,18 +106,209 @@ function TenantModal({ t, groups, onClose }: { t: Partial<TenantRow>; groups: Te
     mutationFn: () => api(t.id ? `/tenants/${t.id}` : '/tenants', { method: t.id ? 'PUT' : 'POST', body: { ...f, email: f.email || null, group_id: gid ? Number(gid) : null } }),
     onSuccess: () => { qc.invalidateQueries(); toast('Tenant saved'); onClose() },
   })
-  const del = useMutation({ mutationFn: () => api(`/tenants/${t.id}`, { method: 'DELETE' }), onSuccess: () => { qc.invalidateQueries(); toast('Tenant deleted'); onClose() } })
+  const history = useQuery({ queryKey: ['tenant-history', t.id], queryFn: () => api<Tenancy[]>(`/tenants/${t.id}/history`), enabled: !!t.id })
   return (
     <Modal title={t.id ? 'Edit tenant' : 'Add tenant'} onClose={onClose} footer={
       <>
-        {t.id && !t.unit_id && <button className="btn ghost danger" style={{ marginRight: 'auto' }} onClick={() => confirm(`Delete ${t.name}?`) && del.mutate()}>Delete</button>}
         <button className="btn primary" disabled={!f.name.trim() || save.isPending} onClick={() => save.mutate()}>Save</button>
       </>
     }>
       <TenantFields v={f} set={(p) => setF({ ...f, ...p })} />
       <Field label="Group"><select value={gid} onChange={(e) => setGid(e.target.value)}><option value="">No group</option>{groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></Field>
-      <ErrorBox error={save.error ?? del.error} />
+      {!!history.data?.length && (
+        <>
+          <h4>Tenancy history</h4>
+          <ul className="plain">
+            {history.data.map((l) => (
+              <li key={l.id}>
+                <b>{l.unit_label}</b> · {l.building_name}
+                <div className="muted small">{fmtDate(l.start_date)} → {l.active ? 'current' : fmtDate(l.moved_out_on)} · rent {money(l.monthly_rent)} · deposit {money(l.deposit)}{l.active ? '' : ` · refunded ${money(l.deposit_refunded)}, deducted ${money(l.deposit_deductions)}`}{l.move_out_note ? ` · ${l.move_out_note}` : ''}</div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <ErrorBox error={save.error ?? history.error} />
     </Modal>
+  )
+}
+
+type HistoryRow = Tenancy & { tenant_id: number; name: string; phone: string | null; email: string | null; national_id: string | null }
+
+function saveCsv(name: string, lines: unknown[][]) {
+  const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
+  const blob = new Blob([lines.map((l) => l.map(esc).join(',')).join('\n')], { type: 'text/csv' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob); a.download = `${name}-${todayStr()}.csv`; a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+
+function TenancyHistory() {
+  const [search, setSearch] = useState('')
+  const [status, setStatus] = useState<'' | 'past' | 'current'>('')
+  const [property, setProperty] = useState('')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [order, setOrder] = useState<'recent' | 'oldest' | 'name' | 'unit'>('recent')
+  const [size, setSize] = useState(50)
+  const [page, setPage] = useState(0)
+  const q = useQuery({ queryKey: ['tenancies'], queryFn: () => api<HistoryRow[]>('/tenancies') })
+  const s = search.trim().toLowerCase()
+  const properties = [...new Set((q.data ?? []).map((r) => r.building_name))].sort()
+  const text = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+  const rows = (q.data ?? []).filter((r) => {
+    if (s && ![r.name, r.phone, r.email, r.national_id, r.unit_label, r.building_name].some((v) => v?.toLowerCase().includes(s))) return false
+    if (status && (status === 'current') !== !!r.active) return false
+    if (property && r.building_name !== property) return false
+    // lived there at some point inside the chosen dates
+    if (from && !r.active && (r.moved_out_on ?? '') < from) return false
+    if (to && r.start_date > to) return false
+    return true
+  })
+  if (order === 'oldest') rows.sort((a, b) => text(a.start_date, b.start_date))
+  if (order === 'name') rows.sort((a, b) => text(a.name, b.name))
+  if (order === 'unit') rows.sort((a, b) => text(a.building_name, b.building_name) || text(a.unit_label, b.unit_label))
+  const pages = Math.max(1, Math.ceil(rows.length / size))
+  const at = Math.min(page, pages - 1)
+  const shown = rows.slice(at * size, (at + 1) * size)
+  const filtered = !!(search || status || property || from || to)
+  const set = <V,>(fn: (v: V) => void) => (v: V) => { fn(v); setPage(0) } // a new filter starts at the first page
+  const clear = () => { setSearch(''); setStatus(''); setProperty(''); setFrom(''); setTo(''); setPage(0) }
+  const exportAll = () => saveCsv('tenant-history', [
+    ['Name', 'Phone', 'Email', 'National ID', 'Property', 'Unit', 'Moved in', 'Moved out', 'Monthly rent', 'Deposit', 'Refunded', 'Deducted', 'Note'],
+    ...rows.map((r) => [r.name, r.phone, r.email, r.national_id, r.building_name, r.unit_label, r.start_date, r.moved_out_on, r.monthly_rent, r.deposit, r.deposit_refunded, r.deposit_deductions, r.move_out_note]),
+  ])
+  return (
+    <>
+      <div className="toolbar">
+        <input type="search" className="search" placeholder="Search name, phone, ID, unit…" value={search} onChange={(e) => set(setSearch)(e.target.value)} aria-label="Search tenant history" />
+        <select value={status} onChange={(e) => set(setStatus)(e.target.value as typeof status)} aria-label="Filter by status"><option value="">Past and current</option><option value="past">Moved out</option><option value="current">Still living there</option></select>
+        <select value={property} onChange={(e) => set(setProperty)(e.target.value)} aria-label="Filter by property"><option value="">All properties</option>{properties.map((p) => <option key={p} value={p}>{p}</option>)}</select>
+        <label className="date-filter">From <input type="date" value={from} max={to || undefined} onChange={(e) => set(setFrom)(e.target.value)} /></label>
+        <label className="date-filter">To <input type="date" value={to} min={from || undefined} onChange={(e) => set(setTo)(e.target.value)} /></label>
+        <select value={order} onChange={(e) => set(setOrder)(e.target.value as typeof order)} aria-label="Sort by"><option value="recent">Past tenants first</option><option value="oldest">Oldest move-in first</option><option value="name">Name A–Z</option><option value="unit">Property and unit</option></select>
+        {filtered && <button className="btn sm ghost" onClick={clear}>Clear filters</button>}
+        <button className="btn sm" disabled={!rows.length} onClick={exportAll}>Export {rows.length || ''}</button>
+      </div>
+      <ErrorBox error={q.error} />
+      {q.isLoading ? <Spinner /> : !rows.length ? <div className="card"><p className="muted">No tenancies found.</p></div> : (
+        <div className="card table-card">
+          <table className="table">
+            <thead><tr><th>Name</th><th>Phone</th><th>National ID</th><th>Unit</th><th>Property</th><th>Moved in</th><th>Moved out</th><th className="num">Rent</th><th className="num">Deposit refunded</th></tr></thead>
+            <tbody>
+              {shown.map((r) => (
+                <tr key={r.id}>
+                  <td><b>{r.name}</b>{r.move_out_note && <div className="muted small">{r.move_out_note}</div>}</td>
+                  <td>{r.phone ?? '—'}</td>
+                  <td>{r.national_id ?? '—'}</td>
+                  <td>{r.unit_label}</td>
+                  <td>{r.building_name}</td>
+                  <td>{fmtDate(r.start_date)}</td>
+                  <td>{r.active ? <span className="muted">Still living there</span> : fmtDate(r.moved_out_on)}</td>
+                  <td className="num">{money(r.monthly_rent)}</td>
+                  <td className="num">{r.active ? '—' : money(r.deposit_refunded)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {rows.length > 0 && (
+        <div className="pager">
+          <span className="muted small">{at * size + 1}–{at * size + shown.length} of {rows.length}{filtered ? ` (filtered from ${q.data?.length})` : ''}</span>
+          <select value={size} onChange={(e) => set(setSize)(Number(e.target.value))} aria-label="Rows per page">{[25, 50, 100, 250].map((n) => <option key={n} value={n}>{n} per page</option>)}</select>
+          <button className="btn sm" disabled={at === 0} onClick={() => setPage(at - 1)}>Previous</button>
+          <span className="small">Page {at + 1} of {pages}</span>
+          <button className="btn sm" disabled={at >= pages - 1} onClick={() => setPage(at + 1)}>Next</button>
+        </div>
+      )}
+    </>
+  )
+}
+
+interface Entry { id: number; name: string | null; unit_label: string; building_name: string; period: string | null; paid_at: string; method: string; reference: string | null; amount: number; issue_date: string; due_date: string; total: number; paid: number }
+interface Column { title: string; value: (r: Entry) => string | number; num?: boolean }
+
+const WHO: Column[] = [{ title: 'Tenant', value: (r) => r.name ?? '—' }, { title: 'Unit', value: (r) => r.unit_label }, { title: 'Property', value: (r) => r.building_name }]
+const RECORDS = {
+  payments: {
+    date: (r: Entry) => r.paid_at,
+    columns: [
+      { title: 'Paid on', value: (r) => r.paid_at }, ...WHO,
+      { title: 'Method', value: (r) => r.method }, { title: 'Reference', value: (r) => r.reference?.split('#')[0] ?? '' }, { title: 'For month', value: (r) => r.period ?? 'credit' },
+      { title: 'Amount', value: (r) => r.amount, num: true },
+    ] as Column[],
+  },
+  bills: {
+    date: (r: Entry) => `${r.period}-01`,
+    columns: [
+      { title: 'Month', value: (r) => r.period ?? '' }, ...WHO,
+      { title: 'Issued', value: (r) => r.issue_date }, { title: 'Due', value: (r) => r.due_date },
+      { title: 'Billed', value: (r) => r.total, num: true }, { title: 'Paid', value: (r) => r.paid, num: true }, { title: 'Balance', value: (r) => Math.round((r.total - r.paid) * 100) / 100, num: true },
+    ] as Column[],
+  },
+}
+
+function RecordHistory({ kind }: { kind: keyof typeof RECORDS }) {
+  const { columns, date } = RECORDS[kind]
+  const [search, setSearch] = useState('')
+  const [property, setProperty] = useState('')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
+  const [page, setPage] = useState(0)
+  const q = useQuery({ queryKey: ['history', kind], queryFn: () => api<Entry[]>(`/history/${kind}`) })
+  const s = search.trim().toLowerCase()
+  const properties = [...new Set((q.data ?? []).map((r) => r.building_name))].sort()
+  // bills are dated by month, so any day in a month includes that month's bill
+  const lower = kind === 'bills' && from ? `${from.slice(0, 7)}-01` : from
+  const rows = (q.data ?? []).filter((r) => (!s || columns.some((c) => String(c.value(r)).toLowerCase().includes(s))) && (!property || r.building_name === property) && (!lower || date(r) >= lower) && (!to || date(r) <= to))
+  const size = 50
+  const pages = Math.max(1, Math.ceil(rows.length / size))
+  const at = Math.min(page, pages - 1)
+  const set = (fn: (v: string) => void) => (v: string) => { fn(v); setPage(0) }
+  const totals = columns.map((c) => (c.num ? rows.reduce((n, r) => n + Number(c.value(r)), 0) : null))
+  return (
+    <>
+      <div className="toolbar">
+        <input type="search" className="search" placeholder={`Search ${kind}…`} value={search} onChange={(e) => set(setSearch)(e.target.value)} aria-label={`Search ${kind}`} />
+        <select value={property} onChange={(e) => set(setProperty)(e.target.value)} aria-label="Filter by property"><option value="">All properties</option>{properties.map((p) => <option key={p} value={p}>{p}</option>)}</select>
+        <label className="date-filter">From <input type="date" value={from} onChange={(e) => set(setFrom)(e.target.value)} /></label>
+        <label className="date-filter">To <input type="date" value={to} onChange={(e) => set(setTo)(e.target.value)} /></label>
+        <button className="btn sm" disabled={!rows.length} onClick={() => saveCsv(`${kind}-history`, [columns.map((c) => c.title), ...rows.map((r) => columns.map((c) => c.value(r)))])}>Export {rows.length || ''}</button>
+      </div>
+      <ErrorBox error={q.error} />
+      {q.isLoading ? <Spinner /> : !rows.length ? <div className="card"><p className="muted">No {kind} found.</p></div> : (
+        <div className="card table-card">
+          <table className="table">
+            <thead><tr>{columns.map((c) => <th key={c.title} className={c.num ? 'num' : ''}>{c.title}</th>)}</tr></thead>
+            <tbody>
+              {rows.slice(at * size, (at + 1) * size).map((r) => <tr key={r.id}>{columns.map((c) => <td key={c.title} className={c.num ? 'num' : ''}>{c.num ? money(Number(c.value(r))) : c.value(r)}</td>)}</tr>)}
+              <tr>{columns.map((c, i) => <td key={c.title} className={c.num ? 'num' : ''}><b>{totals[i] !== null ? money(totals[i]!) : i === 0 ? 'Total' : ''}</b></td>)}</tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+      {pages > 1 && (
+        <div className="pager">
+          <span className="muted small">{rows.length} records; totals cover all of them</span>
+          <button className="btn sm" disabled={at === 0} onClick={() => setPage(at - 1)}>Previous</button>
+          <span className="small">Page {at + 1} of {pages}</span>
+          <button className="btn sm" disabled={at >= pages - 1} onClick={() => setPage(at + 1)}>Next</button>
+        </div>
+      )}
+    </>
+  )
+}
+
+function History() {
+  const [kind, setKind] = useState<'tenancies' | 'payments' | 'bills'>('tenancies')
+  return (
+    <>
+      <div className="seg" role="group" aria-label="Records" style={{ marginBottom: 12 }}>
+        {(['tenancies', 'payments', 'bills'] as const).map((k) => <button key={k} type="button" className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{k[0].toUpperCase() + k.slice(1)}</button>)}
+      </div>
+      {kind === 'tenancies' ? <TenancyHistory /> : <RecordHistory key={kind} kind={kind} />}
+    </>
   )
 }
 
@@ -130,6 +323,7 @@ function exportCsv(rows: TenantRow[]) {
 }
 
 export function TenantsPage({ onOpenUnit }: { onOpenUnit: (id: number) => void }) {
+  const [view, setView] = useState<'list' | 'history'>('list')
   const qc = useQueryClient(), toast = useToast()
   const [scope, setScope] = useState<'building' | 'all'>('building')
   const [search, setSearch] = useState('')
@@ -222,12 +416,30 @@ export function TenantsPage({ onOpenUnit }: { onOpenUnit: (id: number) => void }
     </tr>
   )
 
+  const tabs = (
+    <div className="seg wide" role="group" aria-label="Tenant view">
+      <button type="button" className={view === 'list' ? 'on' : ''} onClick={() => setView('list')}>Tenants</button>
+      <button type="button" className={view === 'history' ? 'on' : ''} onClick={() => setView('history')}>History</button>
+    </div>
+  )
+  if (view === 'history') {
+    return (
+      <div className="page">
+        <div className="page-head"><div><h1>History</h1><p className="muted">Tenancies, payments and bills across all your properties</p></div></div>
+        {tabs}
+        <History />
+      </div>
+    )
+  }
+
   return (
     <div className="page">
       <div className="page-head">
         <div><h1>Tenants</h1><p className="muted">{visible.length} tenant{visible.length === 1 ? '' : 's'}{scope === 'all' ? ' across all properties' : ''} · {money(owed)} outstanding</p></div>
         <div className="row"><button className="btn" onClick={() => setModal('groups')}>Groups</button><button className="btn primary" onClick={() => setModal({ tenant: {} })}>Add tenant</button></div>
       </div>
+
+      {tabs}
 
       <div className="toolbar">
         <input type="search" className="search" placeholder="Search name, phone, unit…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search tenants" />

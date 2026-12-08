@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react'
 import * as THREE from 'three'
 import type { Side, UnitSummaryRow } from '../types'
-import { type Design, type Palette, activeSides, arrangeWings } from '../design'
+import { type Design, type Palette, SIDE_NAME, activeSides, arrangeWings } from '../design'
 import { STATUS_COLOR } from '../util'
-import { FH, type WallMode, brickTexture, isDarkText, labelTexture, paverTexture, slatTexture } from './three-common'
+import { FH, type WallMode, brickTexture, isDarkText, labelTexture, paverTexture, slatTexture, wireTexture } from './three-common'
+import { AddSpot } from './AddSpot'
+import { TypeTag } from './TypeTag'
+import { drawnWidth } from '../sizes'
 
 const BAY = 2.6, WD = 3.4, SLAB = 0.16, MARGIN = 2.8
 
@@ -26,7 +29,8 @@ interface Layout { wings: WingInfo[]; X: number; D: number; courtyard: { x0: num
 export function wingsLayout(units: UnitSummaryRow[], d: Design): Layout {
   const sides = activeSides(d)
   const arr = arrangeWings(units, sides)
-  const cnt = (s: Side) => Math.max(0, ...[...arr[s].values()].map((l) => l.length))
+  // the longest floor on a side, counted in standard bays
+  const cnt = (s: Side) => Math.max(0, ...[...arr[s].values()].map((l) => l.reduce((n, u) => n + drawnWidth(u), 0) / BAY))
   const has = (s: Side) => d.sides[s]
   const extra = d.extra * BAY * 0.5
   const innerDepth = (has('E') || has('W') ? Math.max(cnt('E'), cnt('W'), 4) * BAY : 8) + extra
@@ -66,9 +70,10 @@ function OpenBay({ u, x, bw, wall, walls, selected, onSelect }: { u: UnitSummary
   const lw = Math.min(bw * 0.85, 2.4), T = 0.12, H = 0.45
   const edges: [number, number, number, number][] = [[0, -WD / 2 + T / 2, bw, T], [0, WD / 2 - T / 2, bw, T], [-bw / 2 + T / 2, 0, T, WD], [bw / 2 - T / 2, 0, T, WD]]
   return (
-    <group position={[x, SLAB, 0]} onClick={(e) => { e.stopPropagation(); onSelect(u.id) }} onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = 'pointer' }} onPointerOut={() => { document.body.style.cursor = '' }}>
+    <group position={[x, SLAB, 0]} name={`unit-${u.id}`} userData={{ front: true }} onClick={(e) => { e.stopPropagation(); onSelect(u.id) }} onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = 'pointer' }} onPointerOut={() => { document.body.style.cursor = '' }}>
       <mesh position={[0, 0.04, 0]}><boxGeometry args={[bw - 0.08, 0.08, WD - 0.08]} /><meshStandardMaterial color={color} emissive={color} emissiveIntensity={selected ? 0.5 : 0.12} /></mesh>
       <mesh position={[0, 0.095, 0]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[lw, lw / 2]} /><meshBasicMaterial map={tex} transparent toneMapped={false} /></mesh>
+      <TypeTag type={u.type} right={bw / 2 - 0.16} top={0.1} z={WD / 2 - 0.16} maxWidth={bw * 0.7} flat />
       {walls === 'low' && edges.map(([ex, ez, w, d], i) => <mesh key={i} position={[ex, H / 2, ez]}><boxGeometry args={[w, H, d]} /><WallMat kind={wall} w={Math.max(w, d)} h={H} /></mesh>)}
       {selected && walls === 'off' && <mesh position={[0, 0.02, 0]}><boxGeometry args={[bw + 0.14, 0.05, WD + 0.14]} /><meshBasicMaterial color="#0ea5e9" /></mesh>}
     </group>
@@ -81,7 +86,7 @@ function Bay({ u, x, bw, wall, balcony, selected, onSelect }: { u: UnitSummaryRo
   const shop = u.type.toLowerCase() === 'shop'
   const tex = useMemo(() => labelTexture(u.label, u.tenant_name?.split(' ')[0] ?? 'Vacant', isDarkText(u.status)), [u.label, u.tenant_name, u.status])
   useEffect(() => () => tex.dispose(), [tex])
-  const winW = shop ? bw * 0.86 : bw * 0.62, winH = shop ? FH * 0.66 : FH * 0.6
+  const winW = shop ? bw * 0.86 : bw * (bw < 2 ? 0.76 : 0.62), winH = shop ? FH * 0.66 : FH * 0.6
   const lw = Math.min(winW * 0.92, winH * 1.8), lh = lw / 2
   const wy = shop ? FH * 0.45 : FH * 0.52
   const em = hover ? 0.55 : selected ? 0.35 : 0.12
@@ -92,7 +97,7 @@ function Bay({ u, x, bw, wall, balcony, selected, onSelect }: { u: UnitSummaryRo
   }
   const glass = <meshStandardMaterial color={color} emissive={color} emissiveIntensity={em} roughness={0.25} metalness={0.2} />
   return (
-    <group position={[x, 0, 0]} {...handlers}>
+    <group position={[x, 0, 0]} name={`unit-${u.id}`} userData={{ front: true }} {...handlers}>
       {selected && (
         <mesh position={[0, FH / 2, 0]}>
           <boxGeometry args={[bw + 0.3, FH + 0.3, WD + 0.3]} />
@@ -107,6 +112,7 @@ function Bay({ u, x, bw, wall, balcony, selected, onSelect }: { u: UnitSummaryRo
       <mesh position={[0, wy, WD / 2 + 0.03]}><boxGeometry args={[winW + 0.16, winH + 0.16, 0.06]} /><meshStandardMaterial color="#1f2937" /></mesh>
       <mesh position={[0, wy, WD / 2 + 0.075]}><boxGeometry args={[winW, winH, 0.04]} />{glass}</mesh>
       <mesh position={[0, wy, WD / 2 + 0.1]}><planeGeometry args={[lw, lh]} /><meshBasicMaterial map={tex} transparent toneMapped={false} /></mesh>
+      <TypeTag type={u.type} right={winW / 2 - 0.03} top={wy + winH / 2 - 0.03} z={WD / 2 + 0.11} maxWidth={winW * 0.6} />
       {/* courtyard-side window */}
       <mesh position={[0, FH * 0.52, -WD / 2 - 0.06]}><boxGeometry args={[bw * 0.52, FH * 0.5, 0.08]} />{glass}</mesh>
       {balcony && !shop && (
@@ -148,14 +154,14 @@ function Pilotis({ L }: { L: number }) {
   )
 }
 
-function Wing({ w, d, selectedId, onSelect, first, walls, maxFloor }: { w: WingInfo; d: Design; selectedId: number | null; onSelect: (id: number) => void; first: boolean; walls: WallMode; maxFloor: number }) {
+function Wing({ w, d, selectedId, onSelect, first, walls, maxFloor, marked }: { w: WingInfo; d: Design; selectedId: number | null; onSelect: (id: number) => void; first: boolean; walls: WallMode; maxFloor: number; marked?: ReadonlySet<number> }) {
   const pal = PAL[d.palette]
   const floors: number[] = []
   for (let f = w.startF; f <= Math.min(w.maxF, maxFloor); f++) floors.push(f)
   const roof = walls === 'full' && maxFloor >= w.maxF
   const roofY = (w.maxF + 1) * FH
   return (
-    <group position={w.pos} rotation={[0, w.rotY, 0]}>
+    <group name={`wing-${w.side}`} position={w.pos} rotation={[0, w.rotY, 0]}>
       {floors.map((f) => {
         const list = w.byFloor.get(f)
         const y = f * FH
@@ -168,18 +174,19 @@ function Wing({ w, d, selectedId, onSelect, first, walls, maxFloor }: { w: WingI
             </group>
           )
         }
-        const bw = Math.min(w.L / list.length, BAY * 1.5)
-        const used = bw * list.length, rest = (w.L - used) / 2
+        const widths = list.map(drawnWidth)
+        const used = widths.reduce((a, b) => a + b, 0), rest = Math.max(0, (w.L - used) / 2)
+        const at = (i: number) => -used / 2 + widths.slice(0, i).reduce((a, b) => a + b, 0) + widths[i] / 2
         return (
           <group key={f}>
             {slab}
             <group position={[0, y, 0]}>
               {walls === 'full' && <Filler x={-w.L / 2 + rest / 2} w={rest} wall={pal.a === 'brick' ? 'brick' : pal.a} />}
               {walls === 'full' && <Filler x={w.L / 2 - rest / 2} w={rest} wall={pal.a === 'brick' ? 'brick' : pal.a} />}
-              {list.map((u, i) => walls !== 'full' ? (
-                <OpenBay key={u.id} u={u} x={-used / 2 + bw * (i + 0.5)} bw={bw} wall={i % 2 === 0 ? pal.a : pal.b} walls={walls} selected={u.id === selectedId} onSelect={onSelect} />
+              {list.map((u, i) => u.blank ? <AddSpot key={u.id} position={[at(i), FH / 2, 0]} size={[widths[i] - 0.2, FH - 0.3, WD - 0.2]} onAdd={() => onSelect(u.id)} /> : walls !== 'full' ? (
+                <OpenBay key={u.id} u={u} x={at(i)} bw={widths[i]} wall={i % 2 === 0 ? pal.a : pal.b} walls={walls} selected={u.id === selectedId || !!marked?.has(u.id)} onSelect={onSelect} />
               ) : (
-                <Bay key={u.id} u={u} x={-used / 2 + bw * (i + 0.5)} bw={bw} wall={i % 2 === 0 ? pal.a : pal.b} balcony={d.balconies} selected={u.id === selectedId} onSelect={onSelect} />
+                <Bay key={u.id} u={u} x={at(i)} bw={widths[i]} wall={i % 2 === 0 ? pal.a : pal.b} balcony={u.balcony == null ? d.balconies : !!u.balcony} selected={u.id === selectedId || !!marked?.has(u.id)} onSelect={onSelect} />
               ))}
             </group>
           </group>
@@ -208,7 +215,17 @@ function Wing({ w, d, selectedId, onSelect, first, walls, maxFloor }: { w: WingI
   )
 }
 
-// ---------------- compound: paving, wall, gate, garden ----------------
+// ---------------- compound: paving, fence or wall, gate, garden ----------------
+/** A stretch of chain-link with a rail along the top and bottom. */
+function WirePanel({ w, h }: { w: number; h: number }) {
+  return (
+    <group>
+      <mesh position={[0, h / 2 + 0.12, 0]}><planeGeometry args={[w, h]} /><meshBasicMaterial map={wireTexture(w / 0.45, h / 0.45)} transparent depthWrite={false} side={THREE.DoubleSide} toneMapped={false} /></mesh>
+      {[0.12, h + 0.12].map((y) => <mesh key={y} position={[0, y, 0]}><boxGeometry args={[w, 0.05, 0.05]} /><meshStandardMaterial color="#6b7280" metalness={0.6} roughness={0.4} /></mesh>)}
+    </group>
+  )
+}
+
 function Compound({ l, d }: { l: Layout; d: Design }) {
   const px = l.X + MARGIN * 2, pz = l.D + MARGIN * 2
   const paver = paverTexture(px / 2.6, pz / 2.6)
@@ -226,6 +243,7 @@ function Compound({ l, d }: { l: Layout; d: Design }) {
   const corners: [number, number][] = [[-px / 2, -pz / 2], [px / 2, -pz / 2], [px / 2, pz / 2], [-px / 2, pz / 2]]
   const gateEdge = { N: 0, E: 1, S: 2, W: 3 }[d.gate]
   const pieces: ReactElement[] = []
+  const wire = d.fence !== 'wall'
   if (d.wall) {
     for (let e = 0; e < 4; e++) {
       const [ax, az] = corners[e], [bx, bz] = corners[(e + 1) % 4]
@@ -240,12 +258,18 @@ function Compound({ l, d }: { l: Layout; d: Design }) {
         const mx = ax + ux * (t0 + seg / 2), mz = az + uz * (t0 + seg / 2)
         pieces.push(
           <group key={`s${e}-${i}`} position={[mx, 0, mz]} rotation={[0, rot, 0]}>
+            {wire ? <WirePanel w={seg} h={1.35} /> : <>
             <mesh position={[0, 0.3, 0]}><boxGeometry args={[seg, 0.6, 0.28]} /><meshStandardMaterial color="#efece6" /></mesh>
             <mesh position={[0, 1.0, 0]}><boxGeometry args={[seg - 0.3, 0.8, 0.14]} /><meshStandardMaterial map={slatTexture(seg / 1.2, 1)} /></mesh>
+            </>}
           </group>,
         )
       }
-      const pillarAt = (t: number, big: boolean, key: string) => (
+      const pillarAt = (t: number, big: boolean, key: string) => wire ? (
+        <mesh key={key} position={[ax + ux * t, big ? 0.95 : 0.8, az + uz * t]}>
+          <cylinderGeometry args={[big ? 0.12 : 0.06, big ? 0.12 : 0.06, big ? 1.9 : 1.6, 8]} /><meshStandardMaterial color="#6b7280" metalness={0.6} roughness={0.4} />
+        </mesh>
+      ) : (
         <mesh key={key} position={[ax + ux * t, big ? 1.05 : 0.8, az + uz * t]} rotation={[0, rot, 0]}>
           <boxGeometry args={big ? [0.9, 2.1, 0.9] : [0.36, 1.6, 0.36]} />
           {big ? <WallMat kind="brick" w={1} h={2} /> : <meshStandardMaterial color="#efece6" />}
@@ -256,11 +280,16 @@ function Compound({ l, d }: { l: Layout; d: Design }) {
         pieces.push(pillarAt(gate.c - gate.w / 2, true, `g0${e}`), pillarAt(gate.c + gate.w / 2, true, `g1${e}`))
         for (const s of [-1, 1]) {
           const t = gate.c + s * (gate.w / 4 + 0.05)
-          pieces.push(
+          pieces.push(wire ? (
+            <group key={`leaf${s}`} position={[ax + ux * t, 0, az + uz * t]} rotation={[0, rot, 0]}>
+              <WirePanel w={gate.w / 2 - 0.5} h={1.5} />
+              {[-1, 1].map((k) => <mesh key={k} position={[k * (gate.w / 4 - 0.25), 0.87, 0]}><boxGeometry args={[0.07, 1.55, 0.07]} /><meshStandardMaterial color="#374151" /></mesh>)}
+            </group>
+          ) : (
             <mesh key={`leaf${s}`} position={[ax + ux * t, 0.9, az + uz * t]} rotation={[0, rot, 0]}>
               <boxGeometry args={[gate.w / 2 - 0.5, 1.6, 0.12]} /><meshStandardMaterial map={slatTexture(2, 1.6)} />
-            </mesh>,
-          )
+            </mesh>
+          ))
         }
         // gate-side brick lodge
         const tl = gate.c + gate.w / 2 + 1.5, nx = uz, nz = -ux
@@ -285,12 +314,36 @@ function Compound({ l, d }: { l: Layout; d: Design }) {
   )
 }
 
-export function WingsScene({ units, design, selectedId, onSelect, walls, maxFloor }: { units: UnitSummaryRow[]; design: Design; selectedId: number | null; onSelect: (id: number) => void; walls: WallMode; maxFloor: number }) {
+/** Name plate floating over a wing, drawn in the scene at a constant screen size. */
+function WingTag({ text, on, position }: { text: string; on: boolean; position: [number, number, number] }) {
+  const tex = useMemo(() => {
+    const c = document.createElement('canvas')
+    c.width = 256; c.height = 88
+    const g = c.getContext('2d')!
+    g.fillStyle = on ? '#0f766e' : 'rgba(15,23,42,.82)'
+    g.beginPath(); g.roundRect(4, 4, 248, 80, 20); g.fill()
+    if (on) { g.strokeStyle = '#fff'; g.lineWidth = 7; g.stroke() }
+    g.fillStyle = '#fff'; g.font = '700 46px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'
+    g.fillText(text, 128, 46)
+    const t = new THREE.CanvasTexture(c)
+    t.colorSpace = THREE.SRGBColorSpace
+    return t
+  }, [text, on])
+  useEffect(() => () => tex.dispose(), [tex])
+  return (
+    <sprite position={position} scale={[0.11, 0.038, 1]} renderOrder={10} raycast={() => null}>
+      <spriteMaterial map={tex} sizeAttenuation={false} depthTest={false} toneMapped={false} />
+    </sprite>
+  )
+}
+
+export function WingsScene({ units, design, selectedId, onSelect, walls, maxFloor, tags, marked }: { units: UnitSummaryRow[]; design: Design; selectedId: number | null; onSelect: (id: number) => void; walls: WallMode; maxFloor: number; tags?: Side[]; marked?: ReadonlySet<number> }) {
   const l = useMemo(() => wingsLayout(units, design), [units, design])
   return (
     <group>
       <Compound l={l} d={walls === 'off' ? { ...design, wall: false } : design} />
-      {l.wings.map((w, i) => <Wing key={w.side} w={w} d={design} selectedId={selectedId} onSelect={onSelect} first={i === 0} walls={walls} maxFloor={maxFloor} />)}
+      {l.wings.map((w, i) => <Wing key={w.side} w={w} d={design} selectedId={selectedId} onSelect={onSelect} first={i === 0} walls={walls} maxFloor={maxFloor} marked={marked} />)}
+      {l.wings.map((w) => <WingTag key={w.side} text={SIDE_NAME[w.side]} on={!!tags?.includes(w.side)} position={[w.pos[0], (Math.min(w.maxF, maxFloor) + 1) * FH + 1.6, w.pos[2]]} />)}
     </group>
   )
 }

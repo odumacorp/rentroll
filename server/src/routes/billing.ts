@@ -195,8 +195,9 @@ billingRouter.post('/payments', wrap((req, res) => {
 }))
 
 billingRouter.delete('/payments/:id', wrap((req, res) => {
-  const p = db.prepare('SELECT p.* FROM payments p JOIN units u ON u.id = p.unit_id WHERE p.id = ? AND u.building_id = ?').get(Number(req.params.id), req.auth.buildingId) as any
+  const p = db.prepare('SELECT p.*, u.removed_at FROM payments p JOIN units u ON u.id = p.unit_id WHERE p.id = ? AND u.building_id = ?').get(Number(req.params.id), req.auth.buildingId) as any
   if (!p) throw new HttpError(404, 'Payment not found')
+  if (p.removed_at) throw new HttpError(409, 'This unit was deleted. Its records are kept as they are.')
   if (p.reference) {
     const base = String(p.reference).split('#')[0]
     db.prepare("DELETE FROM payments WHERE unit_id = ? AND (reference = ? OR reference LIKE ?)").run(p.unit_id, base, base + '#%')

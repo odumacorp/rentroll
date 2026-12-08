@@ -9,7 +9,7 @@ import { billsForUnit, round2 } from '../domain.js'
 export const portfolioRouter = Router()
 
 function stats(buildingId: number) {
-  const units = db.prepare('SELECT id FROM units WHERE building_id = ?').all(buildingId) as any[]
+  const units = db.prepare('SELECT id FROM units WHERE building_id = ? AND removed_at IS NULL').all(buildingId) as any[]
   let occupied = 0, outstanding = 0, overdueUnits = 0, rent = 0
   for (const u of units) {
     const lease = db.prepare('SELECT monthly_rent FROM leases WHERE unit_id = ? AND active = 1').get(u.id) as any

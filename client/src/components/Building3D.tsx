@@ -2,28 +2,35 @@ import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Html, OrbitControls } from '@react-three/drei'
 import * as THREE from 'three'
-import type { UnitSummaryRow } from '../types'
-import { type Design, PRESETS } from '../design'
+import type { Side, UnitSummaryRow } from '../types'
+import { type Design, PRESETS, SIDES, SIDE_NAME } from '../design'
 import { STATUS_COLOR, floorName } from '../util'
 import { type WallMode, WALL_MODES, labelTexture } from './three-common'
+import { AddSpot } from './AddSpot'
+import { TypeTag } from './TypeTag'
+import { drawnWidth } from '../sizes'
 import { WingsScene, wingsExtent } from './Wings3D'
 import { BlueprintScene, blueprintExtent } from './Blueprint3D'
 
-const W = 2.2, D = 2.2, H = 1.3, GAP = 0.18, FLOOR_H = 1.75, SLAB = 0.14
+const D = 2.2, H = 1.3, GAP = 0.18, FLOOR_H = 1.75, SLAB = 0.14
 
 function gridFor(n: number) {
   const cols = n <= 6 ? n : Math.ceil(n / 2)
   return { cols, rows: Math.ceil(n / cols) }
 }
 
+/** Block width for a unit: a one-bedroom is the standard 2.2. */
+const blockWidth = (u: UnitSummaryRow) => drawnWidth(u) * 0.85
+
 function UnitBlock({ u, pos, h, selected, onSelect }: { u: UnitSummaryRow; pos: [number, number, number]; h: number; selected: boolean; onSelect: (id: number) => void }) {
   const [hover, setHover] = useState(false)
   const color = STATUS_COLOR[u.status]
+  const W = blockWidth(u), lw = Math.min(W * 0.86, 2)
   const dark = u.status === 'occupied_billed' || u.status === 'vacant'
   const tex = useMemo(() => labelTexture(u.label, u.tenant_name?.split(' ')[0] ?? 'Vacant', dark), [u.label, u.tenant_name, dark])
   useEffect(() => () => tex.dispose(), [tex])
   return (
-    <group position={pos}>
+    <group position={pos} name={`unit-${u.id}`}>
       {selected && (
         <mesh scale={[1.07, 1.1, 1.07]}>
           <boxGeometry args={[W, h, D]} />
@@ -38,14 +45,16 @@ function UnitBlock({ u, pos, h, selected, onSelect }: { u: UnitSummaryRow; pos: 
         <boxGeometry args={[W, h, D]} />
         <meshStandardMaterial color={color} emissive={color} emissiveIntensity={hover ? 0.45 : selected ? 0.25 : 0.05} roughness={0.55} />
       </mesh>
+      {h === H && <TypeTag type={u.type} right={W / 2 - 0.07} top={h / 2 - 0.07} z={D / 2 + 0.02} maxWidth={W * 0.6} />}
+      <TypeTag type={u.type} right={W / 2 - 0.08} top={h / 2 + 0.02} z={D / 2 - 0.08} maxWidth={W * 0.7} flat />
       {h === H && (
         <mesh position={[0, 0, D / 2 + 0.012]}>
-          <planeGeometry args={[W * 0.86, (W * 0.86) / 2]} />
+          <planeGeometry args={[lw, lw / 2]} />
           <meshBasicMaterial map={tex} transparent toneMapped={false} />
         </mesh>
       )}
       <mesh position={[0, h / 2 + 0.012, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[W * 0.8, (W * 0.8) / 2]} />
+        <planeGeometry args={[lw * 0.93, (lw * 0.93) / 2]} />
         <meshBasicMaterial map={tex} transparent toneMapped={false} />
       </mesh>
     </group>
@@ -56,12 +65,13 @@ function stackLayout(units: UnitSummaryRow[]) {
   const m = new Map<number, UnitSummaryRow[]>()
   units.forEach((u) => m.set(u.floor, [...(m.get(u.floor) ?? []), u]))
   const floors = [...m.entries()].sort((a, b) => a[0] - b[0]).map(([f, us]) => ({ floor: f, units: us.sort((a, b) => a.position - b.position) }))
-  const maxCols = Math.max(1, ...floors.map((f) => gridFor(f.units.length).cols))
+  const rowWidth = (row: UnitSummaryRow[]) => row.reduce((n, u) => n + blockWidth(u) + GAP, 0)
+  const widest = Math.max(2.2, ...floors.flatMap((f) => { const { cols, rows } = gridFor(f.units.length); return Array.from({ length: rows }, (_, r) => rowWidth(f.units.slice(r * cols, (r + 1) * cols))) }))
   const maxRows = Math.max(1, ...floors.map((f) => gridFor(f.units.length).rows))
-  return { floors, bw: maxCols * (W + GAP) + 0.3, bd: maxRows * (D + GAP) + 0.3 }
+  return { floors, bw: widest + 0.3, bd: maxRows * (D + GAP) + 0.3 }
 }
 
-function StackScene({ units, selectedId, onSelect, walls, maxFloor }: { units: UnitSummaryRow[]; selectedId: number | null; onSelect: (id: number) => void; walls: WallMode; maxFloor: number }) {
+function StackScene({ units, selectedId, onSelect, walls, maxFloor, marked }: { units: UnitSummaryRow[]; selectedId: number | null; onSelect: (id: number) => void; walls: WallMode; maxFloor: number; marked?: ReadonlySet<number> }) {
   const h = walls === 'full' ? H : walls === 'low' ? 0.4 : 0.1
   const { floors, bw, bd } = useMemo(() => stackLayout(units), [units])
   return (
@@ -72,8 +82,13 @@ function StackScene({ units, selectedId, onSelect, walls, maxFloor }: { units: U
           <group key={f.floor} position={[0, fi * FLOOR_H, 0]}>
             <mesh position={[0, -SLAB / 2, 0]}><boxGeometry args={[bw, SLAB, bd]} /><meshStandardMaterial color="#475569" /></mesh>
             {f.units.map((u, i) => {
-              const c = i % cols, r = Math.floor(i / cols)
-              return <UnitBlock key={u.id} u={u} h={h} pos={[(c - (cols - 1) / 2) * (W + GAP), h / 2, (r - (rows - 1) / 2) * (D + GAP)]} selected={u.id === selectedId} onSelect={onSelect} />
+              const r = Math.floor(i / cols)
+              const row = f.units.slice(r * cols, (r + 1) * cols)
+              const before = row.slice(0, i % cols).reduce((n, x) => n + blockWidth(x) + GAP, 0)
+              const total = row.reduce((n, x) => n + blockWidth(x) + GAP, 0)
+              const x = -total / 2 + before + (blockWidth(u) + GAP) / 2
+              if (u.blank) return <AddSpot key={u.id} position={[x, H / 2, (r - (rows - 1) / 2) * (D + GAP)]} size={[blockWidth(u), H, D]} onAdd={() => onSelect(u.id)} />
+              return <UnitBlock key={u.id} u={u} h={h} pos={[x, h / 2, (r - (rows - 1) / 2) * (D + GAP)]} selected={u.id === selectedId || !!marked?.has(u.id)} onSelect={onSelect} />
             })}
             <Html position={[-bw / 2 - 0.3, 0.4, bd / 2]} zIndexRange={[5, 0]} style={{ pointerEvents: 'none' }}><div className="floor-tag">{floorName(f.floor)}</div></Html>
           </group>
@@ -90,39 +105,131 @@ function extentFor(units: UnitSummaryRow[], design: Design) {
   return { radius: Math.hypot(bw, bd) / 2 + 1, height: floors.length * FLOOR_H + 0.5 }
 }
 
-type ViewCmd = { view: 'front' | 'right' | 'back' | 'left' | 'top'; n: number }
+type Nudge = 'turnL' | 'turnR' | 'tiltUp' | 'tiltDown' | 'in' | 'out' | 'panL' | 'panR' | 'panUp' | 'panDown' | 'fit'
+type Action = { view: 'front' | 'right' | 'back' | 'left' | 'top' } | { side: Side } | { nudge: Nudge }
+type ViewCmd = Action & { n: number }
 
-function Rig({ target, ext, autoRotate, onInteract, cmd }: { target: [number, number, number]; ext: { radius: number; height: number }; autoRotate: boolean; onInteract: () => void; cmd: ViewCmd | null }) {
+/** Camera heading that looks at each side of the plot from outside. */
+const SIDE_THETA: Record<Side, number> = { N: Math.PI, E: Math.PI / 2, S: 0, W: -Math.PI / 2 }
+const MAX_PHI = Math.PI / 2.02
+
+type Goal = { theta: number; phi: number; radius: number; target: THREE.Vector3 }
+
+/** Camera controls. Glides to views, wings and button steps, and zooms in on the unit being viewed. */
+function Rig({ home, homeRadius, ext, autoRotate, onInteract, cmd, focusId, topDown }: { home: [number, number, number]; homeRadius: number; ext: { radius: number; height: number }; autoRotate: boolean; onInteract: () => void; cmd: ViewCmd | null; focusId: number | null; topDown: boolean }) {
   const controls = useRef<any>(null)
-  const { camera } = useThree()
-  const goal = useRef<{ theta: number; phi: number } | null>(null)
+  const { camera, scene, size } = useThree()
+  const goal = useRef<Goal | null>(null)
+  const pending = useRef<number | null>(null) // unit to zoom to, once it is in the scene
+  const focused = useRef(false)
+  const done = useRef(cmd?.n) // a button press is applied once
+  const minD = Math.min(4, ext.radius * 0.7), maxD = ext.radius * 7
+  /** Where the camera is heading, or where it is now. */
+  const current = (): Goal => {
+    if (goal.current) return { ...goal.current, target: goal.current.target.clone() }
+    const s = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controls.current.target))
+    return { theta: s.theta, phi: s.phi, radius: s.radius, target: controls.current.target.clone() }
+  }
+  const overview = (): Goal => ({ ...current(), phi: 1.1, radius: homeRadius, target: new THREE.Vector3(...home) })
+
+  useEffect(() => { controls.current?.target.set(...home); controls.current?.update() }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!cmd) return
-    const theta = { front: 0, right: Math.PI / 2, back: Math.PI, left: -Math.PI / 2, top: NaN }[cmd.view]
-    const cur = new THREE.Spherical().setFromVector3(camera.position.clone().sub(new THREE.Vector3(...target)))
-    goal.current = { theta: Number.isNaN(theta) ? cur.theta : theta, phi: cmd.view === 'top' ? 0.12 : 1.12 }
-  }, [cmd, camera, target])
+    if (!cmd || !controls.current || done.current === cmd.n) return
+    done.current = cmd.n
+    pending.current = null
+    let g = current()
+    if ('view' in cmd) {
+      if (cmd.view === 'top') g.phi = 0.12
+      else g = { ...g, theta: { front: 0, right: Math.PI / 2, back: Math.PI, left: -Math.PI / 2 }[cmd.view], phi: 1.12 }
+    } else if ('side' in cmd) {
+      g = { ...overview(), theta: SIDE_THETA[cmd.side] }
+      const wing = scene.getObjectByName(`wing-${cmd.side}`)
+      if (wing) {
+        const box = new THREE.Box3().setFromObject(wing)
+        const dim = box.getSize(new THREE.Vector3())
+        const wide = cmd.side === 'N' || cmd.side === 'S' ? dim.x : dim.z
+        const half = Math.tan(THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov / 2))
+        g.target = box.getCenter(new THREE.Vector3())
+        g.radius = THREE.MathUtils.clamp(Math.max(wide / (size.width / size.height), dim.y) / (2 * half) * 1.2 + Math.min(dim.x, dim.z) / 2, 8, maxD)
+        g.phi = topDown ? 0.7 : 1.15
+      }
+    } else {
+      const step = g.radius * 0.12
+      const right = new THREE.Vector3(Math.cos(g.theta), 0, -Math.sin(g.theta))
+      const up = new THREE.Vector3(-Math.cos(g.phi) * Math.sin(g.theta), Math.sin(g.phi), -Math.cos(g.phi) * Math.cos(g.theta))
+      switch (cmd.nudge) {
+        case 'turnL': g.theta -= Math.PI / 8; break
+        case 'turnR': g.theta += Math.PI / 8; break
+        case 'tiltUp': g.phi = Math.max(0.12, g.phi - 0.2); break
+        case 'tiltDown': g.phi = Math.min(MAX_PHI, g.phi + 0.2); break
+        case 'in': g.radius = Math.max(minD, g.radius * 0.75); break
+        case 'out': g.radius = Math.min(maxD, g.radius / 0.75); break
+        case 'panL': g.target.addScaledVector(right, -step); break
+        case 'panR': g.target.addScaledVector(right, step); break
+        case 'panUp': g.target.addScaledVector(up, step); break
+        case 'panDown': g.target.addScaledVector(up, -step); break
+        case 'fit': g = overview(); break
+      }
+    }
+    goal.current = g
+  }, [cmd]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    pending.current = focusId
+    if (focusId === null && focused.current && controls.current) {
+      focused.current = false
+      goal.current = overview()
+    }
+  }, [focusId, topDown]) // eslint-disable-line react-hooks/exhaustive-deps
+
   useFrame((_, dt) => {
+    const c = controls.current
+    if (!c) return
+    const obj = pending.current === null ? null : scene.getObjectByName(`unit-${pending.current}`)
+    if (obj) {
+      obj.updateWorldMatrix(true, true)
+      const box = new THREE.Box3().setFromObject(obj)
+      const dim = box.getSize(new THREE.Vector3())
+      // wing units have a front: stand outside it. Elsewhere keep the current heading and look down.
+      const front = obj.userData.front ? new THREE.Vector3(0, 0, 1).applyQuaternion(obj.getWorldQuaternion(new THREE.Quaternion())) : null
+      goal.current = {
+        theta: front ? Math.atan2(front.x, front.z) + 0.25 : current().theta,
+        phi: topDown || !front ? 0.7 : 1.15,
+        radius: THREE.MathUtils.clamp(Math.max(dim.x, dim.y, dim.z) * 2.6, 6, 14),
+        target: box.getCenter(new THREE.Vector3()),
+      }
+      pending.current = null
+      focused.current = true
+    }
     const g = goal.current
     if (!g) return
-    const t = new THREE.Vector3(...target)
-    const sph = new THREE.Spherical().setFromVector3(camera.position.clone().sub(t))
+    const sph = new THREE.Spherical().setFromVector3(camera.position.clone().sub(c.target))
     let dth = g.theta - sph.theta
     dth = Math.atan2(Math.sin(dth), Math.cos(dth))
     const k = Math.min(1, dt * 6)
     sph.theta += dth * k; sph.phi += (g.phi - sph.phi) * k
-    camera.position.copy(t.add(new THREE.Vector3().setFromSpherical(sph)))
-    camera.lookAt(...target)
-    controls.current?.update()
-    if (Math.abs(dth) < 0.004 && Math.abs(g.phi - sph.phi) < 0.004) goal.current = null
+    sph.radius += (g.radius - sph.radius) * k
+    c.target.lerp(g.target, k)
+    camera.position.copy(c.target).add(new THREE.Vector3().setFromSpherical(sph))
+    c.update()
+    const arrived = Math.abs(dth) < 0.004 && Math.abs(g.phi - sph.phi) < 0.004 && Math.abs(g.radius - sph.radius) < 0.05 && c.target.distanceTo(g.target) < 0.05
+    if (arrived) goal.current = null
   })
   return (
     <OrbitControls
-      ref={controls} makeDefault enableDamping dampingFactor={0.12} maxPolarAngle={Math.PI / 2.02}
-      autoRotate={autoRotate} autoRotateSpeed={1.1} onStart={onInteract}
-      minDistance={ext.radius * 0.7} maxDistance={ext.radius * 7} target={target}
+      ref={controls} makeDefault enableDamping dampingFactor={0.12} maxPolarAngle={MAX_PHI}
+      autoRotate={autoRotate} autoRotateSpeed={1.1} onStart={() => { goal.current = null; pending.current = null; onInteract() }}
+      minDistance={minD} maxDistance={maxD}
     />
   )
+}
+
+/** Turns the on-screen compass so its letters point the same way as the wings in the view. */
+function Heading({ target, rose }: { target: [number, number, number]; rose: { current: HTMLDivElement | null } }) {
+  useFrame(({ camera, controls }) => {
+    const t = (controls as any)?.target ?? { x: target[0], z: target[2] }
+    rose.current?.style.setProperty('--heading', `${Math.atan2(camera.position.x - t.x, camera.position.z - t.z)}rad`)
+  })
+  return null
 }
 
 class Boundary extends Component<{ onFail: (why?: string) => void; children: ReactNode }, { failed: boolean }> {
@@ -132,8 +239,8 @@ class Boundary extends Component<{ onFail: (why?: string) => void; children: Rea
   render() { return this.state.failed ? null : this.props.children }
 }
 
-export function Building3D({ units, design, selectedId, onSelect, onFail, compact }: {
-  units: UnitSummaryRow[]; design: Design; selectedId: number | null; onSelect: (id: number) => void; onFail: (why?: string) => void; compact?: boolean
+export function Building3D({ units, design, selectedId, onSelect, onFail, compact, wingTags, marked }: {
+  units: UnitSummaryRow[]; design: Design; selectedId: number | null; onSelect: (id: number) => void; onFail: (why?: string) => void; compact?: boolean; wingTags?: Side[]; marked?: ReadonlySet<number>
 }) {
   const reduce = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
   const [auto, setAuto] = useState(!reduce && selectedId === null)
@@ -141,21 +248,25 @@ export function Building3D({ units, design, selectedId, onSelect, onFail, compac
   const [walls, setWalls] = useState<WallMode>('full')
   const [floorPick, setFloorPick] = useState<number | null>(null)
   const floors = useMemo(() => [...new Set(units.map((u) => u.floor))].sort((a, b) => a - b), [units])
-  const maxFloor = floorPick !== null && floors.includes(floorPick) ? floorPick : Infinity
-  const view = { walls, maxFloor }
+  const pickedFloor = floorPick !== null && floors.includes(floorPick) ? floorPick : Infinity
+  const focus = selectedId === null ? undefined : units.find((u) => u.id === selectedId)
+  // the viewed unit must be visible: wings show it from outside, the other styles lift off the floors above it
+  const maxFloor = !focus ? pickedFloor : design.template === 'wings' ? Math.max(pickedFloor, focus.floor) : focus.floor
+  const view = { walls, maxFloor, marked }
+  useEffect(() => { if (selectedId !== null) setAuto(false) }, [selectedId])
   const ext = useMemo(() => extentFor(units, design), [units, design])
   const target = useMemo<[number, number, number]>(() => [0, ext.height * 0.38, 0], [ext.height])
   const R = Math.max(ext.radius * 2.5, ext.height * 2.1, 14)
-  const sig = `${design.template}|${JSON.stringify(design.sides)}|${design.extra}|${design.blueprint?.w ?? 0}|${units.length}`
   const select = (id: number) => { setAuto(false); onSelect(id) }
-  const go = (view: ViewCmd['view']) => { setAuto(false); setCmd({ view, n: Math.random() }) }
+  const go = (action: Action) => { setAuto(false); setCmd({ ...action, n: Math.random() }) }
+  const pad = (nudge: Nudge, icon: string, label: string, cls = '') => <button type="button" className={cls} aria-label={label} title={label} onClick={() => go({ nudge })}>{icon}</button>
   const ground = ext.radius * 3.2
+  const rose = useRef<HTMLDivElement>(null)
 
   return (
     <div className={'canvas-wrap' + (compact ? ' compact' : '')} aria-label="3D model of the building. Drag to orbit, scroll to zoom, tap a unit to open it.">
       <Boundary onFail={onFail}>
         <Canvas
-          key={sig}
           dpr={[1, 1.75]}
           camera={{ fov: 40, near: 0.1, far: 600, position: [target[0] + R * Math.sin(1.1) * Math.sin(0.6), target[1] + R * Math.cos(1.1), target[2] + R * Math.sin(1.1) * Math.cos(0.6)] }}
           gl={{ antialias: true, powerPreference: 'default' }}
@@ -164,7 +275,7 @@ export function Building3D({ units, design, selectedId, onSelect, onFail, compac
             let lost = false
             el.addEventListener('webglcontextlost', (e) => {
               e.preventDefault(); lost = true
-              // a canvas being torn down (React dev double-mount, style switch) is not a failure; a live one that never recovers is
+              // a canvas being torn down (React dev double-mount, leaving the page) is not a failure; a live one that never recovers is
               setTimeout(() => { if (lost && el.isConnected) onFail('The graphics context was lost') }, 2500)
             })
             el.addEventListener('webglcontextrestored', () => { lost = false })
@@ -177,24 +288,37 @@ export function Building3D({ units, design, selectedId, onSelect, onFail, compac
             <circleGeometry args={[ground, 64]} />
             <meshStandardMaterial color={design.template === 'stack' ? '#e2e8f0' : '#9db38f'} />
           </mesh>
-          {design.template === 'wings' ? <WingsScene units={units} design={design} selectedId={selectedId} onSelect={select} {...view} />
+          {design.template === 'wings' ? <WingsScene units={units} design={design} selectedId={selectedId} onSelect={select} tags={wingTags} {...view} />
             : design.template === 'blueprint' ? <BlueprintScene units={units} design={design} selectedId={selectedId} onSelect={select} {...view} />
             : <StackScene units={units} selectedId={selectedId} onSelect={select} {...view} />}
-          <Rig target={target} ext={ext} autoRotate={auto} onInteract={() => setAuto(false)} cmd={cmd} />
+          <Rig home={target} homeRadius={R} ext={ext} autoRotate={auto} onInteract={() => setAuto(false)} cmd={cmd} focusId={focus?.id ?? null} topDown={walls !== 'full'} />
+          <Heading target={target} rose={rose} />
         </Canvas>
       </Boundary>
       <div className="cam-bar" role="group" aria-label="Camera">
-        <button className={auto ? 'on' : ''} aria-pressed={auto} onClick={() => setAuto(!auto)} title="Rotate automatically">⟳ Rotate</button>
-        {(['front', 'right', 'back', 'left', 'top'] as const).map((v) => <button key={v} onClick={() => go(v)}>{v[0].toUpperCase() + v.slice(1)}</button>)}
+        <button className={auto ? 'on' : ''} aria-pressed={auto} onClick={() => setAuto(!auto)} title="Rotate automatically">⟳ Auto-rotate</button>
+        {(['front', 'right', 'back', 'left', 'top'] as const).map((v) => <button key={v} onClick={() => go({ view: v })}>{v[0].toUpperCase() + v.slice(1)}</button>)}
         <button className={walls !== 'full' ? 'on' : ''} onClick={() => setWalls(WALL_MODES[(WALL_MODES.indexOf(walls) + 1) % WALL_MODES.length])} title="Hide walls to see inside">Walls: {walls === 'full' ? 'shown' : walls === 'low' ? 'low' : 'hidden'}</button>
         {floors.length > 1 && (
-          <select aria-label="Floors shown" value={maxFloor === Infinity ? '' : maxFloor} onChange={(e) => setFloorPick(e.target.value === '' ? null : Number(e.target.value))}>
+          <select aria-label="Floors shown" value={pickedFloor === Infinity ? '' : pickedFloor} onChange={(e) => setFloorPick(e.target.value === '' ? null : Number(e.target.value))}>
             <option value="">All floors</option>
             {floors.map((f) => <option key={f} value={f}>Up to {floorName(f)}</option>)}
           </select>
         )}
       </div>
-      <div className="canvas-hint">Drag to rotate · pinch/scroll to zoom · tap a unit</div>
+      <div className="rose" ref={rose} role="group" aria-label="Compass: view a side">
+        {SIDES.map((s) => <button type="button" key={s} className={`rose-${s}` + (wingTags?.includes(s) ? ' on' : '')} title={`View the ${SIDE_NAME[s]} side`} aria-label={`View the ${SIDE_NAME[s]} side`} onClick={() => go({ side: s })}><b>{s}</b></button>)}
+        <i />
+      </div>
+      <div className="cam-pad" role="group" aria-label="Move the camera">
+        <div className="pad-move" role="group" aria-label="Pan">
+          {pad('panUp', '↑', 'Pan up', 'up')}{pad('panL', '←', 'Pan left', 'left')}{pad('fit', '⤢', 'Zoom out to the whole building', 'mid')}{pad('panR', '→', 'Pan right', 'right')}{pad('panDown', '↓', 'Pan down', 'down')}
+        </div>
+        <div className="pad-col">{pad('in', '+', 'Zoom in')}{pad('out', '−', 'Zoom out')}</div>
+        <div className="pad-col">{pad('turnL', '↺', 'Rotate left')}{pad('turnR', '↻', 'Rotate right')}</div>
+        <div className="pad-col">{pad('tiltUp', '⤒', 'Tilt to look from above')}{pad('tiltDown', '⤓', 'Tilt to look from the side')}</div>
+      </div>
+      <div className="canvas-hint">Drag to rotate · right-drag to pan · scroll to zoom</div>
     </div>
   )
 }

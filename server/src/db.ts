@@ -203,6 +203,26 @@ db.exec(`CREATE TABLE IF NOT EXISTS type_prices (
   PRIMARY KEY (building_id, type)
 )`)
 
+// where a deleted unit used to be: the plot keeps that spot empty until a new unit fills it
+db.exec(`CREATE TABLE IF NOT EXISTS blank_units (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  building_id INTEGER NOT NULL REFERENCES buildings(id) ON DELETE CASCADE,
+  floor INTEGER NOT NULL,
+  position INTEGER NOT NULL,
+  wing TEXT
+)`)
+
+// a deleted unit that has tenant or billing history is hidden, not erased, so those records survive
+if (!cols('units').includes('removed_at')) db.exec('ALTER TABLE units ADD COLUMN removed_at TEXT')
+
+if (!cols('units').includes('balcony')) db.exec('ALTER TABLE units ADD COLUMN balcony INTEGER') // NULL = follow the building design
+
+// measurements; a blank spot remembers the deleted unit's size so its neighbours stay where they were
+for (const c of ['width_m', 'length_m']) if (!cols('units').includes(c)) db.exec(`ALTER TABLE units ADD COLUMN ${c} REAL`)
+for (const c of ['type TEXT', 'size_sqm REAL', 'width_m REAL', 'length_m REAL']) if (!cols('blank_units').includes(c.split(' ')[0])) db.exec(`ALTER TABLE blank_units ADD COLUMN ${c}`)
+
+if (!cols('buildings').includes('numbering')) db.exec('ALTER TABLE buildings ADD COLUMN numbering TEXT') // NULL = letter per floor
+
 export function tx<T>(fn: () => T): T {
   return db.transaction(fn)()
 }

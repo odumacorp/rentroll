@@ -1,4 +1,4 @@
-import type { Side, UnitSummaryRow } from './types'
+import type { Blank, Side, UnitSummaryRow } from './types'
 
 export type Rect = [number, number, number, number]
 export interface BlueprintRoom { id: number; rects: Rect[]; cx: number; cy: number; area: number; slot: number }
@@ -12,7 +12,8 @@ export interface Design {
   palette: Palette
   balconies: boolean
   roofFeatures: boolean
-  wall: boolean
+  wall: boolean // whether the plot has a boundary at all
+  fence?: 'wire' | 'wall' // missing means wire
   garden: boolean
   gate: Side
   extra: number
@@ -22,7 +23,7 @@ export interface Design {
 export const SIDES: Side[] = ['N', 'E', 'S', 'W']
 export const SIDE_NAME: Record<Side, string> = { N: 'North', E: 'East', S: 'South', W: 'West' }
 
-const base: Omit<Design, 'template' | 'sides' | 'preset'> = { palette: 'brick', balconies: true, roofFeatures: true, wall: true, garden: true, gate: 'S', extra: 0 }
+const base: Omit<Design, 'template' | 'sides' | 'preset'> = { palette: 'brick', balconies: true, roofFeatures: true, wall: true, fence: 'wire', garden: true, gate: 'S', extra: 0 }
 const sides = (s: string): Record<Side, boolean> => ({ N: s.includes('N'), E: s.includes('E'), S: s.includes('S'), W: s.includes('W') })
 
 export const PRESETS: { id: string; name: string; blurb: string; make: () => Design }[] = [
@@ -40,22 +41,10 @@ export function parseDesign(raw: string | null | undefined): Design {
   return PRESETS[0].make()
 }
 
+export { arrangeWings } from '../../server/src/wings'
+
 export const activeSides = (d: Design): Side[] => SIDES.filter((s) => d.sides[s])
 
-/** Spread units across the enabled wings, floor by floor. Units pinned to a wing stay there. */
-export function arrangeWings(units: UnitSummaryRow[], wings: Side[]): Record<Side, Map<number, UnitSummaryRow[]>> {
-  const out = { N: new Map(), E: new Map(), S: new Map(), W: new Map() } as Record<Side, Map<number, UnitSummaryRow[]>>
-  const floors = [...new Set(units.map((u) => u.floor))]
-  for (const f of floors) {
-    const here = units.filter((u) => u.floor === f).sort((a, b) => a.position - b.position)
-    const lists: Record<string, UnitSummaryRow[]> = {}
-    wings.forEach((w) => (lists[w] = []))
-    const rest: UnitSummaryRow[] = []
-    here.forEach((u) => (u.wing && lists[u.wing] ? lists[u.wing].push(u) : rest.push(u)))
-    const target = Math.floor(here.length / wings.length), extra = here.length % wings.length
-    wings.forEach((w, i) => { const want = target + (i < extra ? 1 : 0); while (lists[w].length < want && rest.length) lists[w].push(rest.shift()!) })
-    while (rest.length) { const w = wings.reduce((a, b) => (lists[b].length < lists[a].length ? b : a)); lists[w].push(rest.shift()!) }
-    wings.forEach((w) => lists[w].length && out[w].set(f, lists[w]))
-  }
-  return out
-}
+/** Units plus the blank spots between them, so the views lay out both and nothing shifts. Blanks get negative ids. */
+export const withBlanks = (units: UnitSummaryRow[], blanks: Blank[] = []): UnitSummaryRow[] =>
+  [...units, ...blanks.map((b) => ({ ...b, id: -b.id, blank: true, label: '', type: b.type ?? '1BR' }) as unknown as UnitSummaryRow)]
