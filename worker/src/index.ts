@@ -1,18 +1,17 @@
-import { Hono, type Context } from 'hono'
+import { Hono } from 'hono'
 import { z } from 'zod'
 import { OrgDO } from './org-do'
+import { admin } from './admin'
 import { checkPassword, hashPassword, isBreached, maskEmail, maskPhone, normalisePhone, otp, randomHex, sha256 } from './crypto'
 import type { Env } from './env'
+import { audit, clientIp, fail, issueCode, limited, newSession, now, plusMinutes, queueMessage, turnstileOk, type C } from './lib'
 
 export { OrgDO }
-type C = Context<{ Bindings: Env }>
 
 const app = new Hono<{ Bindings: Env }>()
-const SESSION_DAYS = 14
-const now = () => new Date().toISOString()
-const plusMinutes = (m: number) => new Date(Date.now() + m * 60_000).toISOString()
 
-const fail = (c: C, status: number, error: string, code?: string) => c.json({ error, ...(code ? { code } : {}) }, status as any)
+
+
 
 // ---------- security headers on every response ----------
 app.use('*', async (c, next) => {
@@ -23,43 +22,6 @@ app.use('*', async (c, next) => {
   c.header('Strict-Transport-Security', 'max-age=63072000; includeSubDomains')
 })
 
-// ---------- helpers ----------
-async function audit(env: Env, a: { actor?: string | null; role?: string | null; org?: string | null; action: string; detail?: unknown }) {
-  await env.CONTROL.prepare('INSERT INTO audit_log (actor_user_id, actor_role, org_id, action, detail) VALUES (?,?,?,?,?)')
-    .bind(a.actor ?? null, a.role ?? null, a.org ?? null, a.action, a.detail ? JSON.stringify(a.detail) : null).run()
-}
-
-/** Fixed-window limiter in D1. Returns true when the caller is over the limit. */
-async function limited(env: Env, key: string, max: number, windowSec: number): Promise<boolean> {
-  const w = Math.floor(Date.now() / 1000 / windowSec)
-  const r = await env.CONTROL.prepare('INSERT INTO rate_limits (key, window_start, count) VALUES (?,?,1) ON CONFLICT(key, window_start) DO UPDATE SET count = count + 1 RETURNING count').bind(key, w).first<{ count: number }>()
-  if (Math.random() < 0.02) await env.CONTROL.prepare('DELETE FROM rate_limits WHERE window_start < ?').bind(w - 2).run()
-  return (r?.count ?? 1) > max
-}
-const clientIp = (c: C) => c.req.header('cf-connecting-ip') ?? 'local'
-
-async function turnstileOk(c: C, token?: string): Promise<boolean> {
-  const secret = c.env.TURNSTILE_SECRET
-  if (!secret) return c.env.ENVIRONMENT === 'development' // never skipped outside local development
-  if (!token) return false
-  const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: new URLSearchParams({ secret, response: token, remoteip: clientIp(c) }) })
-  return !!((await r.json().catch(() => ({}))) as any).success
-}
-
-/** Queue a message. Nothing is sent until a provider is configured (Phase 6); the row says so honestly. */
-async function queueMessage(env: Env, channel: 'sms' | 'email', to: string, template: string, body: string) {
-  await env.CONTROL.prepare('INSERT INTO outbox (id, channel, recipient_masked, recipient, template, body) VALUES (?,?,?,?,?,?)')
-    .bind(randomHex(8), channel, channel === 'sms' ? maskPhone(to) : maskEmail(to), to, template, body).run()
-}
-async function issueCode(env: Env, userId: string, purpose: 'verify_email' | 'verify_phone', target: string) {
-  const code = otp()
-  await env.CONTROL.prepare('UPDATE otp_codes SET used_at = ? WHERE user_id = ? AND purpose = ? AND used_at IS NULL').bind(now(), userId, purpose).run()
-  await env.CONTROL.prepare('INSERT INTO otp_codes (id, user_id, purpose, target, code_hash, expires_at) VALUES (?,?,?,?,?,?)')
-    .bind(randomHex(8), userId, purpose, target, await sha256(`${userId}:${purpose}:${code}`), plusMinutes(15)).run()
-  await queueMessage(env, purpose === 'verify_phone' ? 'sms' : 'email', target, purpose, `Your RentRoll verification code is ${code}. It expires in 15 minutes.`)
-  return code
-}
-
 interface Sess { sid: string; user: any; org: any | null; role: string | null }
 async function session(c: C): Promise<Sess | null> {
   const h = c.req.header('authorization')
@@ -69,12 +31,6 @@ async function session(c: C): Promise<Sess | null> {
   if (!s || s.revoked_at || s.expires_at < now() || s.kind !== 'landlord') return null
   const m = await c.env.CONTROL.prepare(`SELECT o.*, m.role FROM memberships m JOIN orgs o ON o.id = m.org_id WHERE m.user_id = ? ORDER BY o.created_at LIMIT 1`).bind(s.uid).first<any>()
   return { sid, user: { id: s.uid, email: s.email, name: s.name, phone: s.phone, email_verified: !!s.email_verified_at, phone_verified: !!s.phone_verified_at }, org: m ?? null, role: m?.role ?? null }
-}
-async function newSession(c: C, userId: string) {
-  const token = randomHex(32)
-  await c.env.CONTROL.prepare('INSERT INTO sessions (id, user_id, expires_at, ip_masked, user_agent) VALUES (?,?,?,?,?)')
-    .bind(await sha256(token), userId, new Date(Date.now() + SESSION_DAYS * 864e5).toISOString(), clientIp(c).replace(/(\d+)\.(\d+)\.\d+\.\d+/, '$1.$2.x.x'), (c.req.header('user-agent') ?? '').slice(0, 200)).run()
-  return token
 }
 const publicOrg = (o: any) => o && ({ id: o.id, name: o.name, slug: o.slug, status: o.status, status_reason: o.status_reason, brand_color: o.brand_color, property_type: o.property_type, language: o.language, modules: JSON.parse(o.modules), trial_ends_at: o.trial_ends_at })
 
@@ -192,6 +148,8 @@ app.post('/api/auth/password', async (c) => {
   await audit(c.env, { actor: s.user.id, role: s.role, org: s.org?.id, action: 'user.password_changed' })
   return c.json({ ok: true })
 })
+
+app.route('/api/admin', admin) // must come before the catch-all below
 
 // ---------- landlord data: status and role gate, then the organisation's own database ----------
 const COMMS = [/^\/notify\//, /^\/bills\/\d+\/send$/, /^\/mpesa\//]

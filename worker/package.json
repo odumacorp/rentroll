@@ -6,7 +6,7 @@
     "dev": "wrangler dev --local",
     "migrate:local": "wrangler d1 migrations apply rentroll-control --local",
     "typecheck": "tsc --noEmit -p . | grep \"^src/\" ; test $? -ne 0",
-    "test": "node test/build.mjs && node --test .test-build/api.test.mjs"
+    "test": "node test/build.mjs && node --test .test-build/*.mjs"
   },
   "dependencies": {
     "hono": "^5.0.5"
