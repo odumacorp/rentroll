@@ -161,7 +161,7 @@ export function Landing({ onDone }: { onDone: () => void }) {
 
       <section className="l-hero">
         <div className="l-copy">
-          <span className="badge">Built for landlords in Kenya</span>
+          <span className="badge"><i className="badge-dot" />Built for landlords in Kenya</span>
           <h1>Know who has paid, <span>at a glance.</span></h1>
           <p>RentRoll turns your building into a live 3D map. Bill tenants, send reminders and track every shilling, from one screen, for as many properties as you own.</p>
           <div className="cta">
@@ -170,18 +170,19 @@ export function Landing({ onDone }: { onDone: () => void }) {
           </div>
           {!IN_APP && <p className="hero-apps"><a href="#get-app">🤖 Android app</a><a href="#get-app"> iPhone app</a></p>}
           <ErrorBox error={view === 'landing' ? err : null} />
+          <ul className="trust"><li>✓ Pay by M-Pesa</li><li>✓ Works on any phone</li><li>✓ Free up to 3 units</li></ul>
           <ul className="legend"><li><i style={{ background: '#22c55e' }} />Paid</li><li><i style={{ background: '#facc15' }} />Billed</li><li><i style={{ background: '#ef4444' }} />Overdue</li><li><i style={{ background: '#9ca3af' }} />Vacant</li></ul>
         </div>
         <Hero3D />
       </section>
 
       <section id="features" className="l-section">
-        <h2>Everything a rental building needs</h2>
-        <div className="l-grid">{FEATURES.map(([i, t, d]) => <div key={t} className="l-card"><span>{i}</span><h3>{t}</h3><p>{d}</p></div>)}</div>
+        <span className="eyebrow">Features</span><h2>Everything a rental building needs</h2>
+        <div className="l-grid">{FEATURES.map(([i, t, d]) => <div key={t} className="l-card"><span className="l-ico">{i}</span><h3>{t}</h3><p>{d}</p></div>)}</div>
       </section>
 
       <section id="how" className="l-section alt">
-        <h2>{LIVE ? 'Get your app in four steps' : 'Up and running in three steps'}</h2>
+        <span className="eyebrow">How it works</span><h2>{LIVE ? 'Get your app in four steps' : 'Up and running in three steps'}</h2>
         {LIVE ? (
           <ol className="steps four">
             <li><b>1</b><h3>Apply</h3><p>Tell us about your properties and the units in each. It takes a few minutes.</p></li>
@@ -200,7 +201,7 @@ export function Landing({ onDone }: { onDone: () => void }) {
       </section>
 
       <section id="pricing" className="l-section">
-        <h2>Simple pricing</h2>
+        <span className="eyebrow">Pricing</span><h2>Simple pricing</h2>
         <p className="l-sub">Start free with up to 3 units. Pay by M-Pesa. No card needed.</p>
         <PricingTable onChoose={() => open('signup')} />
         <div className="cta center"><button className="btn primary lg" onClick={() => open('signup')}>{LIVE ? 'Apply for my app' : 'Get started'}</button></div>

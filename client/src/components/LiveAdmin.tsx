@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, setToken } from '../api'
 import { BASE, LOGO } from '../route'
 import { ErrorBox, Field, Modal, Spinner, useToast } from './ui'
+import { QrCode } from './QrCode'
 
 export interface AdminMe { id: string; name: string; email: string; role: 'super_admin' | 'finance' | 'support' }
 
@@ -41,9 +42,12 @@ export function LiveAdminLogin({ onDone }: { onDone: () => void }) {
           <>
             {enroll ? (
               <>
-                <p className="muted">First sign-in: add RentRoll to an authenticator app (Google Authenticator, Authy or 1Password) using this key, then enter the 6-digit code it shows.</p>
-                <p style={{ wordBreak: 'break-all', fontFamily: 'monospace', background: '#f1f5f9', padding: 10, borderRadius: 8 }}>{enroll.secret}</p>
-                <p className="muted small">Or open <a href={enroll.uri}>this link</a> on a phone that has an authenticator app.</p>
+                <p className="muted">First sign-in: open an authenticator app (Google Authenticator, Authy or 1Password) on your phone, choose <b>Scan QR code</b>, and point it at this square. Then enter the 6-digit code it shows.</p>
+                <div style={{ display: 'grid', placeItems: 'center', margin: '8px 0' }}><QrCode text={enroll.uri} size={190} label="QR code to add RentRoll Admin to your authenticator app" /></div>
+                <details className="small"><summary>Can't scan? Type the key instead</summary>
+                  <p style={{ wordBreak: 'break-all', fontFamily: 'monospace', background: '#f1f5f9', padding: 10, borderRadius: 8, userSelect: 'all' }}>{enroll.secret}</p>
+                  <p className="muted small">In the app choose <b>Enter a setup key</b>, name it RentRoll Admin, and paste this key (time-based).</p>
+                </details>
               </>
             ) : <p className="muted">Enter the 6-digit code from your authenticator app.</p>}
             <label className="field"><span>Code</span><input inputMode="numeric" maxLength={6} autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} required autoFocus /></label>
