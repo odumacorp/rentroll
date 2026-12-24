@@ -200,8 +200,19 @@ describe('tenants and move-out', () => {
     const u = await unitByLabel('A4')
     assert.equal((await api.call('POST', `/units/${u.id}/lease`, { tenant: { name: 'New Tenant', phone: '0711000000' }, start_date: '2026-12-01', end_date: '2026-01-01', monthly_rent: 1, deposit: 0 }, { token: A })).status, 400)
     ok(await api.call('POST', `/units/${u.id}/lease`, { tenant: { name: 'New Tenant', phone: '0711000000', email: 'new@example.test' }, start_date: '2026-12-01', end_date: '2027-12-01', monthly_rent: 15000, deposit: 15000 }, { token: A }))
-    assert.equal((await unitByLabel('A4')).status, 'occupied_paid')
+    assert.equal((await unitByLabel('A4')).status, 'occupied_billed', 'the first month is billed on move-in and not yet paid')
     assert.equal((await api.call('POST', `/units/${u.id}/lease`, { tenant: { name: 'Second' }, start_date: '2026-12-01', monthly_rent: 1, deposit: 0 }, { token: A })).status, 409)
+  })
+  test('the first payment at move-in is counted against a move-in bill', async () => {
+    ok(await api.call('POST', '/units', { kind: 'apartment', count: 1, floor: 11 }, { token: A }))
+    const u = (await api.call('GET', '/building', undefined, { token: A })).body.units.find((x: any) => x.floor === 11)
+    ok(await api.call('POST', `/units/${u.id}/lease`, { tenant: { name: 'Fresh Start' }, start_date: iso(today), monthly_rent: 5000, deposit: 5000, garbage: 200, paid: 10200 }, { token: A }))
+    const d = (await api.call('GET', `/units/${u.id}`, undefined, { token: A })).body
+    assert.equal(d.summary.status, 'occupied_paid'); assert.equal(d.summary.balance, 0); assert.equal(d.summary.credit, 0)
+    const bills = d.bills
+    assert.equal(bills.length, 1); assert.equal(bills[0].total, 5200); assert.equal(bills[0].status, 'paid')
+    const dash = (await api.call('GET', '/dashboard', undefined, { token: A })).body
+    assert.ok(dash.collected >= 5200, 'counted as collected')
   })
   test('move-out: deposit maths validated, deductions clear the balance, unit turns grey', async () => {
     const u = await unitByLabel('G2') // overdue shop, deposit 32000
@@ -391,7 +402,7 @@ describe('plot design, layout and adding units', () => {
   test('a vacated unit can be deleted and its records survive', async () => {
     const added = await api.call('POST', '/units', { kind: 'apartment', count: 1, floor: 7 }, { token: A }); ok(added)
     const u = added.body.units.find((x: any) => x.floor === 7)
-    const lease = await api.call('POST', `/units/${u.id}/lease`, { tenant: { name: 'Past Person' }, start_date: iso(today), monthly_rent: 1000, deposit: 0 }, { token: A }); ok(lease)
+    const lease = await api.call('POST', `/units/${u.id}/lease`, { tenant: { name: 'Past Person' }, start_date: iso(today), monthly_rent: 1000, deposit: 0, paid: 1000 }, { token: A }); ok(lease)
     const occupied = await api.call('DELETE', `/units/${u.id}`, undefined, { token: A })
     assert.equal(occupied.status, 409); assert.match(occupied.body.error, /Move them out/)
     ok(await api.call('POST', `/leases/${lease.body.id}/move-out`, { deposit_refunded: 0, deposit_deductions: 0 }, { token: A }))
@@ -413,7 +424,7 @@ describe('moving a tenant and extracting history', () => {
   test('transfer to a vacant unit keeps history and carries credit', async () => {
     ok(await api.call('POST', '/units', { kind: 'apartment', count: 2, floor: 9 }, { token: A }))
     const [from, to] = (await api.call('GET', '/building', undefined, { token: A })).body.units.filter((u: any) => u.floor === 9)
-    const lease = await api.call('POST', `/units/${from.id}/lease`, { tenant: { name: 'Mover' }, start_date: iso(today), monthly_rent: 1000, deposit: 500 }, { token: A }); ok(lease)
+    const lease = await api.call('POST', `/units/${from.id}/lease`, { tenant: { name: 'Mover' }, start_date: iso(today), monthly_rent: 1000, deposit: 500, paid: 1500 }, { token: A }); ok(lease)
     ok(await api.call('POST', '/payments', { unit_id: from.id, amount: 250, method: 'cash', paid_at: iso(today) }, { token: A }))
     const move = (unit_id: number, token = A) => api.call('POST', `/leases/${lease.body.id}/transfer`, { unit_id, date: iso(today), monthly_rent: 1200, deposit: 500 }, { token })
     assert.equal((await move(from.id)).status, 400)

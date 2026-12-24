@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { db, tx } from '../db.js'
 import { activeLease, HttpError, ownedTenant, ownedUnit, wrap } from '../http.js'
 import { normalisePhone } from '../mpesa.js'
-import { applyPayment, billsForUnit, round2, summariseUnit, todayStr } from '../domain.js'
+import { applyPayment, billsForUnit, draftToItems, insertBill, round2, summariseUnit, todayStr } from '../domain.js'
 
 export const peopleRouter = Router()
 
@@ -244,6 +244,15 @@ peopleRouter.post('/units/:id/lease', wrap((req, res) => {
       .run(unit.id, tenantId, b.start_date, b.end_date || null, b.monthly_rent, b.deposit, b.garbage).lastInsertRowid
     // The deposit is held, not income: only what was paid beyond it is recorded as a payment (credit for the first bills).
     const beyondDeposit = round2(b.paid - b.deposit)
+    // The first month's rent (and garbage fee) is billed now, so the move-in payment is counted against a real bill.
+    // The bulk billing skips a unit that already has a bill for the period, so this month is not billed twice.
+    const moveInPeriod = b.start_date.slice(0, 7)
+    const items = draftToItems({ unit_id: unit.id, rent: b.monthly_rent, water: { mode: 'none' }, electricity: { mode: 'none' },
+      custom: b.garbage > 0 ? [{ description: 'Garbage collection', amount: b.garbage }] : [] }, moveInPeriod)
+    if (items.length && !db.prepare('SELECT 1 FROM bills WHERE unit_id = ? AND period = ?').get(unit.id, moveInPeriod)) {
+      const today = todayStr()
+      insertBill({ unitId: unit.id, leaseId: Number(id), period: moveInPeriod, issue: today, due: b.start_date > today ? b.start_date : today, note: 'Move-in', items })
+    }
     if (beyondDeposit > 0) {
       let ref = b.paid_reference || null
       if (b.paid_method === 'mpesa') {
