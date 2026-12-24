@@ -50,3 +50,11 @@ Honest status as of this commit. Nothing here has been deployed, and nothing liv
 - **Passkeys are built** and need no outside service: set `APP_URL` to the exact public address of the web app (for example `https://app.yourdomain.co.ke`). Passkeys are tied to that address; changing the domain later makes existing passkeys stop working. Only ES256 (the default on phones, laptops and security keys) is supported; tested with a software authenticator, **not yet with a real phone or laptop on a real domain**.
 - **Email and SMS sign-in codes are built but switched off in production.** They only work in development, where the code is shown on screen. They turn on when an email provider and an SMS provider are connected (Phase 6); until then nothing is delivered, so the options stay hidden. SMS sign-in also needs the landlord's phone number to be confirmed by RentRoll first.
 - Administrators are excluded from all three: they always sign in at `/admin` with a password and an authenticator code.
+
+## Staging (deployed, private test copy)
+- Address: https://rentroll-api-staging.rentroll-6b0.workers.dev (the web app and the API are served from the same Worker). Cloudflare account "RentRoll", D1 `rentroll-control-staging`, secrets `ENCRYPTION_KEY` and `TURNSTILE_SECRET` set. Not production: no real data, no real messages, no real M-Pesa.
+- Turnstile on staging uses Cloudflare's published always-pass **test** secret, so it gives no bot protection. Production needs a real site key and secret (step 3 and 4 above).
+- Staging has no email or SMS provider, so verification codes are never delivered. Test accounts are marked verified directly in the staging database.
+- Deploy: `cd client && VITE_LIVE=1 npm run build && cd ../worker && CLOUDFLARE_ACCOUNT_ID=<id> npx wrangler deploy --env staging`. Migrations: `npx wrangler d1 migrations apply rentroll-control-staging --env staging --remote`.
+- First staging admin: `ADMIN_EMAIL=... ADMIN_NAME=... ADMIN_PASSWORD=... CONFIRM_REMOTE=yes node scripts/create-admin.mjs --remote --db rentroll-control-staging --env staging`.
+- Checked on real Cloudflare (workerd): health, plans, sign-up, sign-in, per-landlord Durable Object database, adding a property with a layout, assigning a tenant with a move-in bill and payment, dashboard figures, property icons.

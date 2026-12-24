@@ -3,6 +3,7 @@
 //
 //   ADMIN_EMAIL=you@example.com ADMIN_NAME="Your Name" ADMIN_PASSWORD='long passphrase' node scripts/create-admin.mjs --local
 //   ... --remote   (needs CONFIRM_REMOTE=yes; run it yourself, never from CI logs)
+//   ... --remote --db rentroll-control-staging --env staging   (staging copy; default database is rentroll-control)
 //   ... --print-sql  (prints the SQL instead of running it)
 //
 // It refuses to run if a super admin already exists. Two-step login is set up the first time that admin signs in.
@@ -14,6 +15,8 @@ import { join } from 'node:path'
 
 const { ADMIN_EMAIL: email, ADMIN_NAME: name, ADMIN_PASSWORD: password } = process.env
 const mode = process.argv.includes('--remote') ? 'remote' : process.argv.includes('--print-sql') ? 'print' : 'local'
+const arg = (n) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined }
+const dbName = arg('--db') ?? 'rentroll-control', envName = arg('--env')
 const fail = (m) => { console.error('Error: ' + m); process.exit(1) }
 if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) fail('Set ADMIN_EMAIL to a valid email address.')
 if (!name) fail('Set ADMIN_NAME.')
@@ -38,6 +41,6 @@ const dir = mkdtempSync(join(tmpdir(), 'rr-admin-'))
 const file = join(dir, 'create-admin.sql')
 writeFileSync(file, sql, { mode: 0o600 })
 try {
-  execFileSync('npx', ['wrangler', 'd1', 'execute', 'rentroll-control', mode === 'remote' ? '--remote' : '--local', '--file', file], { stdio: 'inherit' })
+  execFileSync('npx', ['wrangler', 'd1', 'execute', dbName, ...(envName ? ['--env', envName] : []), mode === 'remote' ? '--remote' : '--local', '--file', file], { stdio: 'inherit' })
   console.log('\nDone, unless a super admin already existed (then nothing was changed). Sign in at /admin; you will be asked to set up an authenticator app.')
 } finally { rmSync(dir, { recursive: true, force: true }) }
