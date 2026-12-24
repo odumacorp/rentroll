@@ -173,6 +173,15 @@ export function Home({ selectedId, onSelect }: { selectedId: number | null; onSe
         </div>
       </div>
       <TrendCard d={d.data} />
+      <section className="card" aria-label="Stats">
+        <div className="card-title"><h3>Stats</h3><span className="muted small">{b.data.building.name}</span></div>
+        <Kpis d={d.data} cur={cur} />
+        <div className="kpis" style={{ marginTop: 10 }}>
+          {([['occupied_paid', 'Paid up'], ['occupied_billed', 'Billed, not yet due'], ['occupied_overdue', 'Overdue'], ['vacant', 'Vacant']] as const).map(([k, label]) => (
+            <div className="kpi" key={k}><small>{label}</small><b>{b.data.units.filter((u) => !u.blank && u.status === k).length}</b><span>unit{b.data.units.filter((u) => !u.blank && u.status === k).length === 1 ? '' : 's'}</span></div>
+          ))}
+        </div>
+      </section>
       {spot && <AddAtSpotModal spot={spot} onClose={() => setSpot(null)} onAdded={onSelect} />}
       {reporting && <ReportModal name={b.data.building.name} today={b.data.today} onClose={() => setReporting(false)} />}
       {numbering && <NumberingModal current={b.data.building.numbering ?? null} onClose={() => setNumbering(false)} />}
