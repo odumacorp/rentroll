@@ -98,6 +98,7 @@ peopleRouter.post('/tenants/import', wrap((req, res) => {
       const tid = Number(db.prepare('INSERT INTO tenants (landlord_id, name, phone, email, national_id, group_id) VALUES (?,?,?,?,?,?)').run(lid, p.name, p.phone, p.email, p.national_id, gid).lastInsertRowid)
       if (p.unit) {
         const lid2 = Number(db.prepare('INSERT INTO leases (unit_id, tenant_id, start_date, monthly_rent, deposit, garbage) VALUES (?,?,?,?,?,?)').run(p.unit.id, tid, p.start, p.rent, p.deposit, p.garbage).lastInsertRowid)
+        billMoveIn(p.unit.id, lid2, p.start.slice(0, 7) > today.slice(0, 7) ? p.start.slice(0, 7) : today.slice(0, 7), p.rent, p.garbage, p.start)
         const beyond = round2(p.paid - p.deposit)
         if (beyond > 0) applyPayment({ unitId: p.unit.id, leaseId: lid2, billId: null, amount: beyond, method: 'cash', reference: null, paidAt: today, note: 'Paid at move-in (imported)' })
       }
@@ -229,6 +230,16 @@ const leaseBody = z.object({
   paid: z.number().min(0).default(0),      // total received at move-in (deposit + first rent + garbage)
   paid_method: z.enum(['cash', 'bank', 'mpesa']).default('cash'), paid_reference: z.string().trim().nullish(),
 })
+/** Bills the first month's rent (and garbage fee) when a tenant is assigned, so the move-in payment counts against a real bill.
+ *  Bulk billing skips a unit that already has a bill for the period, so the month is not billed twice. */
+function billMoveIn(unitId: number, leaseId: number, period: string, rent: number, garbage: number, startDate: string) {
+  const items = draftToItems({ unit_id: unitId, rent, water: { mode: 'none' }, electricity: { mode: 'none' },
+    custom: garbage > 0 ? [{ description: 'Garbage collection', amount: garbage }] : [] }, period)
+  if (!items.length || db.prepare('SELECT 1 FROM bills WHERE unit_id = ? AND period = ?').get(unitId, period)) return
+  const today = todayStr()
+  insertBill({ unitId, leaseId, period, issue: today, due: startDate > today ? startDate : today, note: 'Move-in', items })
+}
+
 peopleRouter.post('/units/:id/lease', wrap((req, res) => {
   const unit = ownedUnit(Number(req.params.id), req.auth.buildingId)
   const b = leaseBody.parse(req.body)
@@ -244,15 +255,7 @@ peopleRouter.post('/units/:id/lease', wrap((req, res) => {
       .run(unit.id, tenantId, b.start_date, b.end_date || null, b.monthly_rent, b.deposit, b.garbage).lastInsertRowid
     // The deposit is held, not income: only what was paid beyond it is recorded as a payment (credit for the first bills).
     const beyondDeposit = round2(b.paid - b.deposit)
-    // The first month's rent (and garbage fee) is billed now, so the move-in payment is counted against a real bill.
-    // The bulk billing skips a unit that already has a bill for the period, so this month is not billed twice.
-    const moveInPeriod = b.start_date.slice(0, 7)
-    const items = draftToItems({ unit_id: unit.id, rent: b.monthly_rent, water: { mode: 'none' }, electricity: { mode: 'none' },
-      custom: b.garbage > 0 ? [{ description: 'Garbage collection', amount: b.garbage }] : [] }, moveInPeriod)
-    if (items.length && !db.prepare('SELECT 1 FROM bills WHERE unit_id = ? AND period = ?').get(unit.id, moveInPeriod)) {
-      const today = todayStr()
-      insertBill({ unitId: unit.id, leaseId: Number(id), period: moveInPeriod, issue: today, due: b.start_date > today ? b.start_date : today, note: 'Move-in', items })
-    }
+    billMoveIn(unit.id, Number(id), b.start_date.slice(0, 7), b.monthly_rent, b.garbage, b.start_date)
     if (beyondDeposit > 0) {
       let ref = b.paid_reference || null
       if (b.paid_method === 'mpesa') {

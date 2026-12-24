@@ -678,6 +678,9 @@ describe('tenant import', () => {
     assert.equal(await count(), before + 2)
     const t = (await api.call('GET', '/tenants?scope=all', undefined, { token: B })).body.find((x: any) => x.name === 'Imp Two')
     assert.equal(t.unit_label, 'IMP1'); assert.equal(t.monthly_rent, 9000); assert.equal(t.phone, '254711000002')
+    const unit = (await api.call('GET', '/building', undefined, { token: B })).body.units.find((x: any) => x.label === 'IMP1')
+    const bills = (await api.call('GET', `/units/${unit.id}`, undefined, { token: B })).body.bills
+    assert.equal(bills.length, 1, 'an imported tenant gets a bill too'); assert.equal(bills[0].total, 9000); assert.equal(bills[0].period, iso(today).slice(0, 7))
   })
   test("landlord A cannot assign into B's units and A sees none of B's imports", async () => {
     const r = await api.call('POST', '/tenants/import', { dry_run: true, rows: [{ name: 'Sneaky', unit: 'IMP1', rent: 1 }] }, { token: A }); ok(r)
