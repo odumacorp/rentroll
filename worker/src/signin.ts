@@ -20,7 +20,9 @@ export async function findUserForLogin(env: Env, id: string): Promise<{ id: stri
 export const signin = new Hono<{ Bindings: Env }>()
 
 /** Codes are only "delivered" in development (shown on screen). Until an SMS/email provider is connected, nothing is sent in production. */
-const codesAvailable = (env: Env) => env.ENVIRONMENT === 'development'
+const isDev = (env: Env) => env.ENVIRONMENT === 'development'
+const emailDelivers = (env: Env) => !!(env.EMAIL && env.EMAIL_FROM) // a real email provider is connected
+const codesAvailable = (env: Env, channel: 'email' | 'sms' = 'email') => isDev(env) || (channel === 'email' && emailDelivers(env))
 function rpFor(env: Env, origin: string | undefined): RpConfig | null {
   try {
     if (env.APP_URL) { const u = new URL(env.APP_URL); return { rpId: u.hostname, origins: [u.origin] } }
@@ -35,7 +37,7 @@ const rpOf = (c: any): RpConfig | null => {
   return rp
 }
 
-signin.get('/auth/methods', (c) => c.json({ code_email: codesAvailable(c.env), code_sms: codesAvailable(c.env), passkey: !!rpOf(c), codes_shown_on_screen: codesAvailable(c.env) }))
+signin.get('/auth/methods', (c) => c.json({ code_email: codesAvailable(c.env, 'email'), code_sms: codesAvailable(c.env, 'sms'), passkey: !!rpOf(c), codes_shown_on_screen: isDev(c.env) }))
 
 const GENERIC = { ok: true, message: 'If that account can use this method, a code is on its way.' }
 const isAdminUser = async (env: Env, id: string) => !!(await env.CONTROL.prepare('SELECT 1 FROM admin_users WHERE user_id = ?').bind(id).first())
@@ -43,7 +45,7 @@ const isAdminUser = async (env: Env, id: string) => !!(await env.CONTROL.prepare
 signin.post('/auth/code/request', async (c) => {
   const b = z.object({ identifier: z.string().trim().min(2).max(120), channel: z.enum(['email', 'sms']) }).safeParse(await c.req.json().catch(() => ({})))
   if (!b.success) return fail(c, 400, 'Enter your email, phone number or business name')
-  if (!codesAvailable(c.env)) return fail(c, 503, 'Sign-in codes are not available yet.')
+  if (!codesAvailable(c.env, b.data.channel)) return fail(c, 503, 'Sign-in codes are not available yet.')
   const key = b.data.identifier.toLowerCase()
   if ((await limited(c.env, `code-req:${clientIp(c)}`, 10, 900)) || (await limited(c.env, `code-req-acct:${key}:${b.data.channel}`, 5, 3600))) return fail(c, 429, 'Too many requests. Try again later.')
   const u = await findUserForLogin(c.env, b.data.identifier)

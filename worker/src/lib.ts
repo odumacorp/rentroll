@@ -32,10 +32,26 @@ export async function turnstileOk(c: C, token?: string): Promise<boolean> {
   return !!((await r.json().catch(() => ({}))) as any).success
 }
 
-/** Queue a message. Nothing is sent until a provider is configured (Phase 6); the row says so honestly. */
+const SUBJECTS: Record<string, string> = {
+  verify_email: 'Your RentRoll verification code', login_email: 'Your RentRoll sign-in code', 'application.received': 'We received your RentRoll application',
+  'application.approved': 'Your RentRoll application', 'application.reply': 'Reply to a RentRoll application', 'application.new': 'New RentRoll application',
+  'invoice.sent': 'Your RentRoll invoice', 'invoice.renewal': 'Your RentRoll renewal', 'invoice.reminder': 'Reminder: RentRoll payment due',
+  'payment.confirmed': 'RentRoll payment received', 'payment.rejected': 'We could not confirm your RentRoll payment', 'payment.submitted': 'A landlord says they paid',
+  'org.info_requested': 'RentRoll needs a little more information', 'trial.ended': 'Your RentRoll free trial has ended', 'support.access_requested': 'RentRoll support would like access',
+}
+/** Queue a message. Email is sent straight away when the Cloudflare Email binding and EMAIL_FROM are configured; otherwise (and always for SMS, which has no provider yet)
+ *  the row stays `not_sent`. The row records the real outcome and only an error code, never the message text. */
 export async function queueMessage(env: Env, channel: 'sms' | 'email', to: string, template: string, body: string) {
+  const id = randomHex(8)
   await env.CONTROL.prepare('INSERT INTO outbox (id, channel, recipient_masked, recipient, template, body) VALUES (?,?,?,?,?,?)')
-    .bind(randomHex(8), channel, channel === 'sms' ? maskPhone(to) : maskEmail(to), to, template, body).run()
+    .bind(id, channel, channel === 'sms' ? maskPhone(to) : maskEmail(to), to, template, body).run()
+  if (channel !== 'email' || !env.EMAIL || !env.EMAIL_FROM) return
+  try {
+    const r = await env.EMAIL.send({ from: { email: env.EMAIL_FROM, name: 'RentRoll' }, to, subject: SUBJECTS[template] ?? 'RentRoll notification', text: body })
+    await env.CONTROL.prepare("UPDATE outbox SET status = 'sent', detail = ? WHERE id = ?").bind(`messageId ${String(r?.messageId ?? '').slice(0, 80)}`, id).run()
+  } catch (e: any) {
+    await env.CONTROL.prepare("UPDATE outbox SET status = 'failed', detail = ? WHERE id = ?").bind(String(e?.code ?? e?.name ?? 'send_failed').slice(0, 60), id).run()
+  }
 }
 export async function issueCode(env: Env, userId: string, purpose: 'verify_email' | 'verify_phone', target: string) {
   const code = otp()

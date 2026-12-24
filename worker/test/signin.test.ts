@@ -76,6 +76,26 @@ describe('sign in with a code', () => {
     const m = await call('GET', '/auth/methods', undefined, undefined, {}, { ...env, ENVIRONMENT: 'production', APP_URL: 'https://app.example.test' })
     assert.deepEqual([m.body.code_email, m.body.code_sms, m.body.passkey], [false, false, true])
   })
+  test('with a real email provider connected, email codes work in production, are emailed and never shown on screen', async () => {
+    const a = await account(8)
+    const sent: any[] = []
+    const prod: any = { ...env, ENVIRONMENT: 'production', APP_URL: 'https://app.example.test', EMAIL_FROM: 'no-reply@example.test', EMAIL: { send: async (m: any) => { sent.push(m); return { messageId: 'm-1' } } } }
+    const m = await call('GET', '/auth/methods', undefined, undefined, {}, prod)
+    assert.deepEqual([m.body.code_email, m.body.code_sms, m.body.codes_shown_on_screen], [true, false, false])
+    const r = await call('POST', '/auth/code/request', { identifier: a.email, channel: 'email' }, undefined, {}, prod)
+    assert.equal(r.status, 200); assert.equal(r.body.dev_code, undefined)
+    assert.equal(sent.length, 1); assert.equal(sent[0].to, a.email); assert.match(sent[0].text, /\d{6}/); assert.equal(sent[0].from.email, 'no-reply@example.test')
+    const row = await env.CONTROL.prepare("SELECT status, detail FROM outbox WHERE recipient = ? ORDER BY created_at DESC LIMIT 1").bind(a.email).first() as any
+    assert.equal(row.status, 'sent'); assert.ok(!/\d{6}/.test(row.detail), 'no code in the delivery record')
+    assert.equal((await call('POST', '/auth/code/request', { identifier: a.email, channel: 'sms' }, undefined, {}, prod)).status, 503, 'SMS stays off')
+  })
+  test('a failed email send is recorded as failed with its error code only', async () => {
+    const a = await account(9)
+    const bad: any = { ...env, ENVIRONMENT: 'production', EMAIL_FROM: 'no-reply@example.test', EMAIL: { send: async () => { throw Object.assign(new Error('secret detail'), { code: 'E_SENDER_DOMAIN_NOT_AVAILABLE' }) } } }
+    await call('POST', '/auth/code/request', { identifier: a.email, channel: 'email' }, undefined, {}, bad)
+    const row = await env.CONTROL.prepare("SELECT status, detail FROM outbox WHERE recipient = ? ORDER BY created_at DESC LIMIT 1").bind(a.email).first() as any
+    assert.equal(row.status, 'failed'); assert.equal(row.detail, 'E_SENDER_DOMAIN_NOT_AVAILABLE')
+  })
 })
 
 // a software authenticator: makes real ES256 keys and real WebAuthn messages
