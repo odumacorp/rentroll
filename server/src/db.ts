@@ -3,16 +3,17 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const here = path.dirname(fileURLToPath(import.meta.url))
+const here = import.meta.url ? path.dirname(fileURLToPath(import.meta.url)) : '/'
 export const DATA_DIR = process.env.DATA_DIR ?? path.resolve(here, '../data')
 export const UPLOAD_DIR = process.env.UPLOAD_DIR ?? path.resolve(here, '../uploads')
-fs.mkdirSync(DATA_DIR, { recursive: true })
-fs.mkdirSync(UPLOAD_DIR, { recursive: true })
+// The Cloudflare Worker defers schema creation until a Durable Object's own storage is attached.
+const DEFER = !!(globalThis as any).__RENTROLL_DEFER_SCHEMA
+if (!DEFER) { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.mkdirSync(UPLOAD_DIR, { recursive: true }) }
 
 export const db = new Database(path.join(DATA_DIR, 'rentroll.db'))
-db.pragma('journal_mode = WAL')
-db.pragma('foreign_keys = ON')
+if (!DEFER) { db.pragma('journal_mode = WAL'); db.pragma('foreign_keys = ON') }
 
+export function initSchema() {
 // Schema is plain, portable SQL. Every row hangs off landlords -> buildings so that
 // extra buildings / landlords are just more rows (no schema change needed).
 db.exec(`
@@ -223,6 +224,9 @@ for (const c of ['width_m', 'length_m']) if (!cols('units').includes(c)) db.exec
 for (const c of ['type TEXT', 'size_sqm REAL', 'width_m REAL', 'length_m REAL']) if (!cols('blank_units').includes(c.split(' ')[0])) db.exec(`ALTER TABLE blank_units ADD COLUMN ${c}`)
 
 if (!cols('buildings').includes('numbering')) db.exec('ALTER TABLE buildings ADD COLUMN numbering TEXT') // NULL = letter per floor
+
+}
+if (!DEFER) initSchema()
 
 export function tx<T>(fn: () => T): T {
   return db.transaction(fn)()

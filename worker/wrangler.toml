@@ -1,0 +1,31 @@
+name = "rentroll-api"
+main = "src/index.ts"
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ENVIRONMENT = "development"
+
+# Local development uses a throwaway database. Real ids go in per-environment config (see GO_LIVE.md).
+[[d1_databases]]
+binding = "CONTROL"
+database_name = "rentroll-control"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[durable_objects]
+bindings = [{ name = "ORG", class_name = "OrgDO" }]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["OrgDO"]
+
+# The existing Express routes run unchanged on small look-alikes (same ones the browser demo uses).
+[alias]
+"better-sqlite3" = "./src/shims/do-sqlite.ts"
+"express" = "../client/src/demo/shims/express.ts"
+"multer" = "../client/src/demo/shims/multer.ts"
+"jsonwebtoken" = "../client/src/demo/shims/jsonwebtoken.ts"
+"nodemailer" = "../client/src/demo/shims/nodemailer.ts"
+"node:fs" = "../client/src/demo/shims/fs.ts"
+"fs" = "../client/src/demo/shims/fs.ts"

@@ -22,6 +22,8 @@ declare global { namespace Express { interface Request { auth: Auth } } }
 export const signToken = (landlordId: number) => jwt.sign({ sub: landlordId }, SECRET, { expiresIn: '14d' })
 
 export function requireAuth(req: Request, res: Response, next: NextFunction) {
+  // The Cloudflare host authenticates the session itself and sets req.auth before the routes run.
+  if ((req as any).preAuthenticated) return next()
   const h = req.headers.authorization
   if (!h?.startsWith('Bearer ')) return res.status(401).json({ error: 'Not signed in' })
   try {
@@ -64,6 +66,7 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction) {
 
 /** Admin accounts only use the admin console: they never touch landlord data (and landlords never touch admin data). */
 export function blockAdmin(req: Request, res: Response, next: NextFunction) {
+  if ((req as any).preAuthenticated) return next()
   const l = db.prepare('SELECT email FROM landlords WHERE id = ?').get(req.auth.landlordId) as any
   if (l && isAdminEmail(l.email)) return res.status(403).json({ error: 'Admin accounts use the admin console at /admin' })
   next()
