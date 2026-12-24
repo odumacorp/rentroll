@@ -3,10 +3,19 @@ import { isAdminRoute } from './route'
 // admins and landlords keep separate sessions
 const ADMIN = isAdminRoute()
 const TOKEN_KEY = ADMIN ? 'rentroll.admin.token' : 'rentroll.token'
-export const getToken = () => localStorage.getItem(TOKEN_KEY)
+// A support session (staff helping a landlord) lives in this browser tab only, so it never replaces anyone's own sign-in.
+const SUPPORT_KEY = 'rentroll.support.token'
+if (!ADMIN && typeof location !== 'undefined') {
+  const m = /[#&]support=([a-f0-9]{64})/.exec(location.hash)
+  if (m) { sessionStorage.setItem(SUPPORT_KEY, m[1]); history.replaceState(null, '', location.pathname + location.search) }
+}
+export const inSupportMode = () => !ADMIN && !!sessionStorage.getItem(SUPPORT_KEY)
+export const exitSupportMode = () => { sessionStorage.removeItem(SUPPORT_KEY); location.reload() }
+export const getToken = () => (!ADMIN && sessionStorage.getItem(SUPPORT_KEY)) || localStorage.getItem(TOKEN_KEY)
 export const setToken = (t: string | null) => {
   // a different account must never inherit the previous account's selected property
   if (!ADMIN) localStorage.removeItem('rentroll.building')
+  if (!ADMIN && !t) sessionStorage.removeItem(SUPPORT_KEY)
   t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY)
 }
 

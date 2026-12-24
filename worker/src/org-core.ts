@@ -1,6 +1,6 @@
 import './preload'
 import { currentOrg } from './shims/do-sqlite'
-import { db, initSchema } from '../../server/src/db'
+import { db, initSchema, tx } from '../../server/src/db'
 import { errorHandler } from '../../server/src/http'
 import { buildingRouter } from '../../server/src/routes/building'
 import { peopleRouter } from '../../server/src/routes/people'
@@ -8,6 +8,9 @@ import { billingRouter } from '../../server/src/routes/billing'
 import { dashboardRouter } from '../../server/src/routes/dashboard'
 import { notifyRouter } from '../../server/src/routes/notify'
 import { portfolioRouter } from '../../server/src/routes/portfolio'
+import { applyPayment, getBill, todayStr } from '../../server/src/domain'
+import { activeLease } from '../../server/src/http'
+import { normalisePhone } from '../../server/src/mpesa'
 import { Res, runChain } from '../../client/src/demo/shims/express'
 
 const chain: any[] = [buildingRouter, peopleRouter, billingRouter, dashboardRouter, notifyRouter, portfolioRouter]
@@ -26,6 +29,7 @@ async function handle(request: Request): Promise<Response> {
     const n = db.prepare('SELECT COUNT(*) n FROM units WHERE removed_at IS NULL').get() as any
     return Response.json({ units: n.n })
   }
+  if (url.pathname.startsWith('/__internal/') && h.get('x-rr-internal') === '1') return internal(url, request)
   // The Worker has already verified the session. These headers are set by it and stripped from client input.
   const owner = { name: h.get('x-rr-user-name') ?? 'Owner', email: h.get('x-rr-user-email') ?? '', business: h.get('x-rr-org-name') ?? 'My property' }
   let landlord = db.prepare('SELECT id FROM landlords ORDER BY id LIMIT 1').get() as any
@@ -53,4 +57,56 @@ async function handle(request: Request): Promise<Response> {
   const res = new Res()
   runChain([...chain], req, res, (err?: any) => (err ? errorHandler(err, req, res as any, () => {}) : res.status(404).json({ error: 'Not found' })))
   return res.done
+}
+
+// ---------- Worker-only questions and actions. Only the Worker can send x-rr-internal; clients' x-rr-* headers are dropped. ----------
+const tenantsByPhone = (phone: string) =>
+  (db.prepare('SELECT t.id, t.name, t.phone FROM tenants t WHERE t.phone IS NOT NULL').all() as any[]).filter((t) => { try { return normalisePhone(t.phone) === phone } catch { return false } })
+
+function openBillsFor(phone: string) {
+  const out: any[] = []
+  for (const t of tenantsByPhone(phone)) {
+    for (const l of db.prepare('SELECT l.id, l.unit_id, u.label FROM leases l JOIN units u ON u.id = l.unit_id WHERE l.tenant_id = ? AND l.active = 1').all(t.id) as any[]) {
+      const bills = (db.prepare('SELECT id FROM bills WHERE unit_id = ? AND lease_id = ? ORDER BY period DESC LIMIT 24').all(l.unit_id, l.id) as any[]).map((r) => getBill(r.id)!)
+      for (const b of bills) out.push({ id: b.id, unit: l.label, unit_id: l.unit_id, tenant: t.name, period: b.period, due_date: b.due_date, total: b.total, paid: b.paid, balance: b.balance, status: b.status })
+    }
+  }
+  return out
+}
+
+async function internal(url: URL, request: Request): Promise<Response> {
+  const q = url.searchParams
+  const body: any = request.method === 'POST' ? await request.json().catch(() => ({})) : {}
+  switch (url.pathname) {
+    case '/__internal/overview': {
+      // counts only: no tenant names, phones or amounts per person
+      const buildings = (db.prepare('SELECT b.id, b.name, b.location, (SELECT COUNT(*) FROM units u WHERE u.building_id = b.id AND u.removed_at IS NULL) units, (SELECT COUNT(*) FROM units u JOIN leases l ON l.unit_id = u.id AND l.active = 1 WHERE u.building_id = b.id AND u.removed_at IS NULL) occupied FROM buildings b ORDER BY b.id').all() as any[])
+      const n = (sql: string) => (db.prepare(sql).get() as any).n
+      return Response.json({ buildings, tenants: n('SELECT COUNT(*) n FROM tenants'), bills: n('SELECT COUNT(*) n FROM bills'), payments: n('SELECT COUNT(*) n FROM payments'), last_activity: (db.prepare('SELECT MAX(created_at) t FROM payments').get() as any).t })
+    }
+    case '/__internal/tenant-exists': return Response.json({ exists: tenantsByPhone(String(q.get('phone'))).some((t) => !!db.prepare('SELECT 1 FROM leases WHERE tenant_id = ? AND active = 1').get(t.id)) })
+    case '/__internal/tenant-bills': {
+      const bills = openBillsFor(String(q.get('phone')))
+      return Response.json({ bills })
+    }
+    case '/__internal/bill': {
+      const b = getBill(Number(q.get('id')))
+      if (!b) return Response.json({ error: 'Bill not found' }, { status: 404 })
+      const unit = db.prepare('SELECT label FROM units WHERE id = ?').get(b.unit_id) as any
+      const tenant = db.prepare('SELECT t.name, t.phone FROM tenants t JOIN leases l ON l.tenant_id = t.id WHERE l.id = ?').get(b.lease_id) as any
+      return Response.json({ id: b.id, unit_id: b.unit_id, unit: unit.label, balance: b.balance, total: b.total, tenant_name: tenant?.name, tenant_phone: tenant?.phone ?? null })
+    }
+    case '/__internal/apply-mpesa': {
+      // idempotent: the receipt is unique among M-Pesa payments
+      const receipt = String(body.receipt ?? '').toUpperCase()
+      if (!/^[A-Z0-9]{8,12}$/.test(receipt)) return Response.json({ error: 'Bad receipt' }, { status: 400 })
+      const b = getBill(Number(body.bill_id))
+      if (!b) return Response.json({ error: 'Bill not found' }, { status: 404 })
+      if (db.prepare("SELECT 1 FROM payments WHERE method = 'mpesa' AND (reference = ? OR reference LIKE ?)").get(receipt, receipt + '#%')) return Response.json({ applied: false, duplicate: true })
+      const lease = activeLease(b.unit_id)
+      tx(() => applyPayment({ unitId: b.unit_id, leaseId: lease?.id ?? null, billId: b.id, amount: Number(body.amount), method: 'mpesa', reference: receipt, paidAt: todayStr(), note: 'M-Pesa prompt (auto-reconciled)' }))
+      return Response.json({ applied: true })
+    }
+  }
+  return Response.json({ error: 'Not found' }, { status: 404 })
 }

@@ -3,10 +3,12 @@ import { z } from 'zod'
 import { OrgDO } from './org-do'
 import { admin } from './admin'
 import { landlord } from './landlord'
+import { mpesa } from './mpesa'
+import { portal } from './portal'
 import { runRenewals } from './renewals'
 import { checkPassword, hashPassword, isBreached, maskEmail, maskPhone, normalisePhone, otp, randomHex, sha256 } from './crypto'
 import type { Env } from './env'
-import { audit, session, publicOrg, clientIp, fail, issueCode, limited, newSession, now, plusMinutes, queueMessage, turnstileOk, type C } from './lib'
+import { audit, landlordGate, session, publicOrg, clientIp, fail, issueCode, limited, newSession, now, plusMinutes, queueMessage, turnstileOk, type C } from './lib'
 
 export { OrgDO }
 
@@ -97,7 +99,7 @@ app.post('/api/auth/logout', async (c) => {
 app.get('/api/auth/me', async (c) => {
   const s = await session(c)
   if (!s) return fail(c, 401, 'Not signed in')
-  return c.json({ user: s.user, role: s.role, org: publicOrg(s.org) })
+  return c.json({ user: s.user, role: s.role, org: publicOrg(s.org), support: !!s.support })
 })
 app.post('/api/auth/verify', async (c) => {
   const s = await session(c)
@@ -137,6 +139,7 @@ app.post('/api/auth/password', async (c) => {
   const b = z.object({ current: z.string(), next: PASSWORD }).safeParse(await c.req.json().catch(() => ({})))
   if (!b.success) return fail(c, 400, b.error.issues.map((i) => i.message).join('; '))
   const u = await c.env.CONTROL.prepare('SELECT password_hash FROM users WHERE id = ?').bind(s.user.id).first<any>()
+  if (s.support) return fail(c, 403, 'Support cannot change the password')
   if (!(await checkPassword(b.data.current, u.password_hash))) return fail(c, 400, 'Current password is incorrect')
   if (c.env.ENVIRONMENT !== 'development' && (await isBreached(b.data.next))) return fail(c, 400, 'That password has appeared in a data breach. Choose a different one.')
   await c.env.CONTROL.batch([
@@ -149,28 +152,20 @@ app.post('/api/auth/password', async (c) => {
 
 app.route('/api/admin', admin) // must come before the catch-all below
 app.route('/api', landlord)
+app.route('/api/mpesa', mpesa)
+app.route('/api/portal', portal)
 
 // ---------- landlord data: status and role gate, then the organisation's own database ----------
-const COMMS = [/^\/notify\//, /^\/bills\/\d+\/send$/, /^\/mpesa\//]
-const CARETAKER_WRITE = [/^\/units\/\d+\/draft$/] // meter readings and maintenance only (extended in Phase 3)
-
 app.all('/api/*', async (c) => {
   const s = await session(c)
   if (!s) return fail(c, 401, 'Not signed in')
   if (!s.org) return fail(c, 403, 'No organisation for this account')
   const path = new URL(c.req.url).pathname.replace(/^\/api/, '')
   const write = !['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)
-  const st = s.org.status as string
-
-  if (st === 'pending_verification') return fail(c, 403, 'Verify your email and phone to continue', 'pending_verification')
-  if (st === 'suspended') return fail(c, 403, `This account is suspended${s.org.status_reason ? `: ${s.org.status_reason}` : ''}. Contact support.`, 'suspended')
-  if (st === 'rejected' || st === 'closed') return fail(c, 403, `This account is ${st}.`, st)
-  if (st === 'read_only' && write) return fail(c, 403, 'Your account is read-only until the subscription is paid.', 'read_only')
-  if ((st === 'pending_approval' || st === 'awaiting_payment') && write && COMMS.some((r) => r.test(path)))
-    return st === 'awaiting_payment' ? fail(c, 403, 'Messaging and collections unlock once your payment is confirmed.', 'awaiting_payment') : fail(c, 403, 'You can message tenants and collect payments once your account is approved.', 'pending_approval')
-
-  if (s.role === 'accountant' && write && !/^\/(payments|expenses)/.test(path)) return fail(c, 403, 'Your role cannot change this')
-  if (s.role === 'caretaker' && write && !CARETAKER_WRITE.some((r) => r.test(path))) return fail(c, 403, 'Your role cannot change this')
+  const refused = landlordGate(s, path, c.req.method)
+  if (refused) return fail(c, refused.status, refused.error, refused.code)
+  // every change made by staff in a landlord's workspace is on the record (what and where, never the content)
+  if (s.support && write) await audit(c.env, { actor: s.support, role: 'support', org: s.org.id, action: 'support.change', detail: { method: c.req.method, path } })
 
   // Only these headers reach the organisation database. Anything the browser sent as x-rr-* is dropped.
   const h = new Headers()

@@ -53,15 +53,50 @@ export async function newSession(c: C, userId: string) {
   return token
 }
 
-export interface Sess { sid: string; user: any; org: any | null; role: string | null }
+export interface Sess { sid: string; user: any; org: any | null; role: string | null; support?: string | null }
 export async function session(c: C): Promise<Sess | null> {
   const h = c.req.header('authorization')
   if (!h?.startsWith('Bearer ')) return null
   const sid = await sha256(h.slice(7))
-  const s = await c.env.CONTROL.prepare(`SELECT s.id sid, s.expires_at, s.revoked_at, s.kind, u.id uid, u.email, u.name, u.phone, u.email_verified_at, u.phone_verified_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`).bind(sid).first<any>()
+  const s = await c.env.CONTROL.prepare(`SELECT s.id sid, s.expires_at, s.revoked_at, s.kind, s.support_admin_id, u.id uid, u.email, u.name, u.phone, u.email_verified_at, u.phone_verified_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`).bind(sid).first<any>()
   if (!s || s.revoked_at || s.expires_at < now() || s.kind !== 'landlord') return null
   const m = await c.env.CONTROL.prepare(`SELECT o.*, m.role FROM memberships m JOIN orgs o ON o.id = m.org_id WHERE m.user_id = ? ORDER BY o.created_at LIMIT 1`).bind(s.uid).first<any>()
-  return { sid, user: { id: s.uid, email: s.email, name: s.name, phone: s.phone, email_verified: !!s.email_verified_at, phone_verified: !!s.phone_verified_at }, org: m ?? null, role: m?.role ?? null }
+  // a support session only works while the landlord's grant is active
+  if (s.support_admin_id) {
+    const g = m && await c.env.CONTROL.prepare('SELECT 1 FROM support_grants WHERE org_id = ? AND revoked_at IS NULL AND expires_at > ?').bind(m.id, now()).first()
+    if (!g) return null
+  }
+  return { sid, support: s.support_admin_id ?? null, user: { id: s.uid, email: s.email, name: s.name, phone: s.phone, email_verified: !!s.email_verified_at, phone_verified: !!s.phone_verified_at }, org: m ?? null, role: m?.role ?? null }
 }
 export const publicOrg = (o: any) => o && ({ id: o.id, name: o.name, slug: o.slug, status: o.status, status_reason: o.status_reason, brand_color: o.brand_color, property_type: o.property_type, language: o.language, modules: JSON.parse(o.modules), trial_ends_at: o.trial_ends_at, plan_id: o.plan_id, billing_period: o.billing_period, period_end: o.period_end, credit_balance: o.credit_balance })
 
+
+// ---------- the landlord status and role gate, shared by the data catch-all and the Worker-level M-Pesa routes ----------
+const COMMS = [/^\/notify\//, /^\/bills\/\d+\/send$/, /^\/mpesa\//]
+const CARETAKER_WRITE = [/^\/units\/\d+\/draft$/] // meter readings and maintenance only
+/** Returns a refusal, or null when the request may go ahead. `path` has no /api prefix. */
+export function landlordGate(s: Sess, path: string, method: string): { status: number; error: string; code?: string } | null {
+  const write = !['GET', 'HEAD', 'OPTIONS'].includes(method)
+  const st = s.org.status as string
+  if (st === 'pending_verification') return { status: 403, error: 'Verify your email to continue', code: 'pending_verification' }
+  if (st === 'suspended') return { status: 403, error: `This account is suspended${s.org.status_reason ? `: ${s.org.status_reason}` : ''}. Contact support.`, code: 'suspended' }
+  if (st === 'rejected' || st === 'closed') return { status: 403, error: `This account is ${st}.`, code: st }
+  if (st === 'read_only' && write) return { status: 403, error: 'Your account is read-only until the subscription is paid.', code: 'read_only' }
+  if ((st === 'pending_approval' || st === 'awaiting_payment') && write && COMMS.some((r) => r.test(path)))
+    return st === 'awaiting_payment' ? { status: 403, error: 'Messaging and collections unlock once your payment is confirmed.', code: 'awaiting_payment' } : { status: 403, error: 'You can message tenants and collect payments once your account is approved.', code: 'pending_approval' }
+  if (s.support && write && /^\/(mpesa\/credentials|support-access)/.test(path)) return { status: 403, error: 'Support cannot change this. Ask the account owner.' }
+  if (s.role === 'accountant' && write && !/^\/(payments|expenses)/.test(path)) return { status: 403, error: 'Your role cannot change this' }
+  if (s.role === 'caretaker' && write && !CARETAKER_WRITE.some((r) => r.test(path))) return { status: 403, error: 'Your role cannot change this' }
+  return null
+}
+
+export const encKey = (env: Env) => {
+  if (env.ENCRYPTION_KEY) return env.ENCRYPTION_KEY
+  if (env.ENVIRONMENT === 'development') return 'dev-only-encryption-key'
+  throw new Error('ENCRYPTION_KEY is not set') // never fall back outside local development
+}
+/** Talks to ONE organisation's database from the Worker. Only the Worker can set x-rr-internal. */
+export async function orgCall(env: Env, orgId: string, path: string, body?: unknown): Promise<{ ok: boolean; status: number; json: any }> {
+  const r = await env.ORG.get(env.ORG.idFromName(orgId)).fetch(new Request(`http://org${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { 'x-rr-internal': '1', 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }))
+  return { ok: r.ok, status: r.status, json: await r.json().catch(() => ({})) }
+}

@@ -5,6 +5,7 @@ import App from './App'
 import { AdminApp } from './components/AdminApp'
 import { AdminBar } from './components/AdminBar'
 import { isAdminRoute } from './route'
+import { PortalApp, portalSlug } from './components/Portal'
 import { ToastProvider } from './components/ui'
 import './styles.css'
 import { startDemo } from 'demo-boot'
@@ -28,7 +29,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Boundary>
       <QueryClientProvider client={client}>
-        <ToastProvider>{isAdminRoute() ? <AdminApp /> : <><App /><AdminBar /></>}</ToastProvider>
+        <ToastProvider>{portalSlug() ? <PortalApp slug={portalSlug()!} /> : isAdminRoute() ? <AdminApp /> : <><App /><AdminBar /></>}</ToastProvider>
       </QueryClientProvider>
     </Boundary>
   </StrictMode>,

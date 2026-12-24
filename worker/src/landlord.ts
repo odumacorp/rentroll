@@ -29,6 +29,7 @@ async function owner(c: any) {
   if (!s) return { err: fail(c, 401, 'Not signed in') }
   if (!s.org) return { err: fail(c, 403, 'No organisation for this account') }
   if (s.role !== 'owner') return { err: fail(c, 403, 'Only the account owner can do this') }
+  if (s.support) return { err: fail(c, 403, 'Support cannot do this. Ask the account owner.') }
   return { s }
 }
 const loadApp = (env: Env, orgId: string) => env.CONTROL.prepare('SELECT * FROM applications WHERE org_id = ?').bind(orgId).first<any>()
@@ -163,3 +164,26 @@ landlord.post('/invoices/:id/paid', async (c) => {
 })
 
 export { paymentRequestText }
+
+
+// ---------- support access: the landlord decides, and can switch it off at any time ----------
+landlord.get('/support-access', async (c) => {
+  const o = await owner(c); if (o.err) return o.err
+  const g = await c.env.CONTROL.prepare('SELECT id, expires_at FROM support_grants WHERE org_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY expires_at DESC LIMIT 1').bind(o.s!.org.id, now()).first<any>()
+  return c.json({ active: !!g, expires_at: g?.expires_at ?? null })
+})
+landlord.post('/support-access', async (c) => {
+  const o = await owner(c); if (o.err) return o.err
+  const b = z.object({ hours: z.number().int().min(1).max(72).default(24) }).safeParse(await c.req.json().catch(() => ({})))
+  if (!b.success) return fail(c, 400, 'Choose between 1 and 72 hours')
+  const expires = new Date(Date.now() + b.data.hours * 3600_000).toISOString()
+  await c.env.CONTROL.prepare('INSERT INTO support_grants (id, org_id, granted_by, expires_at) VALUES (?,?,?,?)').bind(crypto.randomUUID().replace(/-/g, '').slice(0, 24), o.s!.org.id, o.s!.user.id, expires).run()
+  await audit(c.env, { actor: o.s!.user.id, role: 'owner', org: o.s!.org.id, action: 'support.access_granted', detail: { hours: b.data.hours } })
+  return c.json({ active: true, expires_at: expires })
+})
+landlord.delete('/support-access', async (c) => {
+  const o = await owner(c); if (o.err) return o.err
+  await c.env.CONTROL.prepare('UPDATE support_grants SET revoked_at = ? WHERE org_id = ? AND revoked_at IS NULL').bind(now(), o.s!.org.id).run()
+  await audit(c.env, { actor: o.s!.user.id, role: 'owner', org: o.s!.org.id, action: 'support.access_revoked' })
+  return c.json({ active: false })
+})

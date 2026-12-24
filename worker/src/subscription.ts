@@ -17,7 +17,7 @@ export function paymentRequestText(org: { name: string }, inv: { number: string;
 }
 
 /** Creates an invoice. The amount is calculated here from the plans table; `override` is an admin-agreed price, recorded with a reason. */
-export async function createInvoice(env: Env, o: { orgId: string; planId: string; units: number; period: Period; kind: 'signup' | 'renewal'; by: string | null; override?: { amount: number; reason: string } }) {
+export async function createInvoice(env: Env, o: { orgId: string; planId: string; units: number; period: Period; kind: 'signup' | 'renewal' | 'upgrade'; by: string | null; override?: { amount: number; reason: string } }) {
   const plans = await loadPlans(env)
   const plan = plans.find((p) => p.id === o.planId)
   if (!plan) return { error: 'Unknown plan' as const }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { adoptAdminSession, api, getBuildingId, getToken, setBuildingId } from './api'
+import { adoptAdminSession, api, exitSupportMode, getBuildingId, getToken, inSupportMode, setBuildingId } from './api'
 import type { BuildingResponse, PropertyRow } from './types'
 import { Home } from './components/Home'
 import { Landing } from './components/Landing'
@@ -61,6 +61,7 @@ export default function App() {
 
   return (
     <div className={'app' + (unitId ? ' with-panel' : '')}>
+      {inSupportMode() && <div role="status" style={{ background: '#7c2d12', color: '#fff', padding: '8px 16px', fontSize: 14, textAlign: 'center' }}>Support mode: you are working inside {(me.data as LiveMe).org?.name} with their permission. Every change is logged. <button className="btn sm" style={{ marginLeft: 8 }} onClick={exitSupportMode}>Exit support mode</button></div>}
       {LIVE && <StatusBanner me={me.data as LiveMe} />}
       <header className="topbar">
         <div className="brand"><button className="logo-btn" aria-label="Go to the building view" onClick={() => { setTab('home'); setUnitId(null); window.scrollTo({ top: 0, behavior: 'smooth' }) }}><span className="logo">▦</span></button>

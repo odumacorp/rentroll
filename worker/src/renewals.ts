@@ -2,6 +2,7 @@
 import type { Env } from './env'
 import { addDays, kes, type Period } from './billing'
 import { audit, now, queueMessage } from './lib'
+import { reconcileMpesa } from './mpesa'
 import { createInvoice, getPaymentDetails, getSetting, paymentRequestText } from './subscription'
 
 const DAY = 864e5
@@ -74,5 +75,6 @@ export async function runRenewals(env: Env, nowMs = Date.now()) {
       out.past_due++
     }
   }
+  await reconcileMpesa(env).catch(() => {})
   return out
 }

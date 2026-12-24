@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { checkPassword, randomHex, sha256 } from './crypto'
-import { audit, clientIp, fail, limited, now, queueMessage, type C } from './lib'
+import { audit, clientIp, fail, limited, now, orgCall, queueMessage, type C } from './lib'
 import { addDays, kes, loadPlans, priceFor, recommend, type Period } from './billing'
 import { applyConfirmedPayment, createInvoice, getPaymentDetails, getSetting, paymentRequestText } from './subscription'
 import { newTotpSecret, seal, totpUri, totpValid, unseal } from './totp'
@@ -428,4 +428,72 @@ admin.put('/plans/:id', need('super_admin'), async (c) => {
   const a: Admin = c.get('admin')
   await audit(c.env, { actor: a.id, role: a.role, action: 'plan.changed', detail: { plan: before.id, reason, before: Object.fromEntries(cols.map((k) => [k, before[k]])), after: fields } })
   return c.json({ ok: true })
+})
+
+// ---------- support tools: properties, billing, logs and (with the landlord's permission) their workspace ----------
+const unitsOf = async (env: Env, orgId: string) => {
+  const r = await orgCall(env, orgId, '/__internal/overview'); return r.ok ? r.json : null
+}
+const activeGrant = (env: Env, orgId: string) => env.CONTROL.prepare('SELECT id, expires_at FROM support_grants WHERE org_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY expires_at DESC LIMIT 1').bind(orgId, now()).first<any>()
+
+admin.get('/orgs/:id/overview', need(...ALL), async (c) => {
+  const o = await loadOrg(c); if (!o) return fail(c, 404, 'Not found')
+  const ov = await unitsOf(c.env, o.id)
+  const invoices = (await c.env.CONTROL.prepare('SELECT i.id, i.number, i.plan_id, i.units, i.period, i.amount_due, i.paid_amount, i.status, i.due_date, i.kind, i.created_at FROM invoices i WHERE i.org_id = ? ORDER BY i.created_at DESC LIMIT 20').bind(o.id).all()).results
+  const org = await c.env.CONTROL.prepare('SELECT plan_id, billing_period, period_end, credit_balance FROM orgs WHERE id = ?').bind(o.id).first<any>()
+  const grant = await activeGrant(c.env, o.id)
+  const a: Admin = c.get('admin')
+  return c.json({ org: o, billing: org, invoices, properties: ov?.buildings ?? [], totals: ov ? { tenants: ov.tenants, bills: ov.bills, payments: ov.payments, last_activity: ov.last_activity } : null, support_access: grant ? { active: true, expires_at: grant.expires_at } : { active: false }, can: { bill: ['super_admin', 'finance'].includes(a.role), workspace: ['super_admin', 'support'].includes(a.role) } })
+})
+
+admin.get('/orgs/:id/logs', need(...ALL), async (c) => {
+  const id = c.req.param('id')
+  const audit_ = (await c.env.CONTROL.prepare('SELECT id, at, actor_role, action, detail FROM audit_log WHERE org_id = ? ORDER BY id DESC LIMIT 100').bind(id).all()).results
+  // message log: what was queued and whether it was sent. Recipients stay masked and bodies are not shown.
+  const owner = await c.env.CONTROL.prepare("SELECT u.email FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.org_id = ? AND m.role = 'owner'").bind(id).first<any>()
+  const messages = owner ? (await c.env.CONTROL.prepare('SELECT created_at, channel, recipient_masked, template, status FROM outbox WHERE recipient = ? ORDER BY created_at DESC LIMIT 30').bind(owner.email).all()).results : []
+  const mpesa = (await c.env.CONTROL.prepare("SELECT created_at, amount, status, result_desc, initiated_by FROM mpesa_requests WHERE org_id = ? ORDER BY created_at DESC LIMIT 30").bind(id).all()).results
+  const review = (await c.env.CONTROL.prepare('SELECT created_at, reason, amount, resolved_at FROM mpesa_unmatched WHERE org_id = ? ORDER BY id DESC LIMIT 30').bind(id).all()).results
+  const application = await c.env.CONTROL.prepare('SELECT ref, status, submitted_at, info_requested, applicant_reply FROM applications WHERE org_id = ?').bind(id).first()
+  const submissions = (await c.env.CONTROL.prepare('SELECT p.submitted_at, p.mpesa_code, p.amount_claimed, p.status, p.reject_reason, i.number FROM invoice_payments p JOIN invoices i ON i.id = p.invoice_id WHERE p.org_id = ? ORDER BY p.submitted_at DESC LIMIT 30').bind(id).all()).results
+  return c.json({ audit: audit_, messages, mpesa, review, application, submissions })
+})
+
+admin.post('/orgs/:id/invoice', need('super_admin', 'finance'), async (c) => {
+  const b = z.object({ plan: z.string(), units: z.number().int().min(0).max(100000).optional(), period: z.enum(['monthly', 'yearly']), override: z.object({ amount: z.number().int().min(0), reason: z.string().trim().min(5).max(300) }).optional(), send: z.boolean().default(true) }).safeParse(await c.req.json().catch(() => ({})))
+  if (!b.success) return fail(c, 400, b.error.issues[0].message)
+  const o = await loadOrg(c); if (!o) return fail(c, 404, 'Not found')
+  if (['rejected', 'closed', 'pending_verification'].includes(o.status)) return fail(c, 409, `This account is ${o.status.replace('_', ' ')}.`)
+  const det = await getPaymentDetails(c.env)
+  if (!det.mpesa_number && !det.till_or_paybill) return fail(c, 409, 'Set the payment details under Settings first.')
+  const units = b.data.units ?? (await unitsOf(c.env, o.id))?.buildings?.reduce((n: number, x: any) => n + x.units, 0) ?? 0
+  const a: Admin = c.get('admin')
+  const inv: any = await createInvoice(c.env, { orgId: o.id, planId: b.data.plan, units, period: b.data.period, kind: 'upgrade', by: a.id, override: b.data.override })
+  if (inv.error) return fail(c, 400, inv.error)
+  const row = await c.env.CONTROL.prepare('SELECT number, amount_due, due_date FROM invoices WHERE id = ?').bind(inv.id).first<any>()
+  const text = paymentRequestText({ name: o.name }, row, det)
+  if (b.data.send && o.owner_email && row.amount_due > 0) await queueMessage(c.env, 'email', o.owner_email, 'invoice.sent', text)
+  await audit(c.env, { actor: a.id, role: a.role, org: o.id, action: 'invoice.created', detail: { invoice: row.number, plan: b.data.plan, units, period: b.data.period, amount: row.amount_due, override: b.data.override } })
+  return c.json({ ok: true, invoice: row, whatsapp_text: text })
+})
+
+admin.post('/orgs/:id/request-access', need('super_admin', 'support'), async (c) => {
+  const b = z.object({ reason: z.string().trim().min(5).max(300) }).safeParse(await c.req.json().catch(() => ({})))
+  if (!b.success) return fail(c, 400, 'Say what you need to help with (a few words)')
+  const o = await loadOrg(c); if (!o) return fail(c, 404, 'Not found')
+  const a: Admin = c.get('admin')
+  await audit(c.env, { actor: a.id, role: a.role, org: o.id, action: 'support.access_requested', detail: { reason: b.data.reason } })
+  if (o.owner_email) await queueMessage(c.env, 'email', o.owner_email, 'support.access_requested', `RentRoll support would like to open your workspace to help you: "${b.data.reason}". If you agree, open RentRoll, go to Plans > Support access and choose how long. You can switch it off at any time. We cannot see your tenants or properties without your permission.`)
+  return c.json({ ok: true })
+})
+
+/** Opens the landlord's workspace as support. Needs the landlord's active grant; lasts 2 hours; every change is audited. */
+admin.post('/orgs/:id/support-session', need('super_admin', 'support'), async (c) => {
+  const o = await loadOrg(c); if (!o) return fail(c, 404, 'Not found')
+  if (!(await activeGrant(c.env, o.id))) return fail(c, 403, 'The landlord has not given support access. Ask them to switch it on, or send a request.')
+  const a: Admin = c.get('admin')
+  const token = randomHex(32)
+  await c.env.CONTROL.prepare('INSERT INTO sessions (id, user_id, kind, expires_at, support_admin_id) VALUES (?,?,?,?,?)').bind(await sha256(token), o.owner_id, 'landlord', new Date(Date.now() + 2 * 3600_000).toISOString(), a.id).run()
+  await audit(c.env, { actor: a.id, role: a.role, org: o.id, action: 'support.session_opened', detail: { hours: 2 } })
+  return c.json({ token })
 })

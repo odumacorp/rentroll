@@ -324,3 +324,49 @@ describe('renewals', () => {
     assert.equal((await call('GET', '/auth/me', undefined, l.token)).body.org.status, 'read_only')
   })
 })
+
+describe('support tools', () => {
+  let l: Awaited<ReturnType<typeof applicant>>, id = ''
+  test('properties and billing are visible to admins without the landlord opening anything; no tenant details', async () => {
+    l = await applicant('50'); id = await orgIdOf(l.email)
+    await call('POST', `/admin/applications/${l.appId}/approve`, { mode: 'trial' }, S)
+    await call('POST', '/units', { kind: 'apartment', count: 3, floor: 0 }, l.token)
+    const o = await call('GET', `/admin/orgs/${id}/overview`, undefined, SUP); assert.equal(o.status, 200, JSON.stringify(o.body))
+    assert.equal(o.body.properties[0].units, 3); assert.equal(o.body.support_access.active, false)
+    assert.ok(!JSON.stringify(o.body).includes('phone') || !/07\d{8}/.test(JSON.stringify(o.body.properties)))
+    assert.equal(o.body.can.bill, false); assert.equal((await call('GET', `/admin/orgs/${id}/overview`, undefined, FIN)).body.can.bill, true)
+  })
+  test('logs show the account trail, messages (masked) and requests', async () => {
+    const r = await call('GET', `/admin/orgs/${id}/logs`, undefined, SUP); assert.equal(r.status, 200)
+    assert.ok(r.body.audit.some((a: any) => a.action === 'application.approved'))
+    assert.ok(r.body.messages.length > 0 && r.body.messages.every((m: any) => !('body' in m) && m.recipient_masked.includes('*')))
+    assert.equal(r.body.application.ref, l.ref)
+  })
+  test('billing a landlord: finance can raise an invoice, support cannot', async () => {
+    await env.CONTROL.prepare("UPDATE settings SET value = '{\"mpesa_number\":\"0700000000\",\"till_or_paybill\":\"\",\"registered_name\":\"Oduma\",\"instructions\":\"\"}' WHERE key = 'payment_details'").run()
+    assert.equal((await call('POST', `/admin/orgs/${id}/invoice`, { plan: 'starter', period: 'monthly' }, SUP)).status, 403)
+    const r = await call('POST', `/admin/orgs/${id}/invoice`, { plan: 'starter', period: 'monthly' }, FIN); assert.equal(r.status, 200, JSON.stringify(r.body))
+    assert.equal(r.body.invoice.amount_due, 1200)
+    assert.equal((await call('POST', `/admin/orgs/${id}/invoice`, { plan: 'free', units: 9, period: 'monthly' }, S)).status, 400) // free is for 3 units
+    assert.equal((await call('GET', `/admin/orgs/${id}/overview`, undefined, S)).body.invoices.length, 1)
+  })
+  test('the workspace stays closed until the landlord grants access; then it opens, is audited, and closes when revoked', async () => {
+    assert.equal((await call('POST', `/admin/orgs/${id}/support-session`, {}, SUP)).status, 403)
+    assert.equal((await call('POST', `/admin/orgs/${id}/request-access`, { reason: 'Help setting up floors' }, SUP)).status, 200)
+    assert.ok(await env.CONTROL.prepare("SELECT 1 x FROM outbox WHERE template = 'support.access_requested' AND recipient = ?").bind(l.email).first())
+    assert.equal((await call('POST', '/support-access', { hours: 2 }, l.token)).status, 200)
+    assert.equal((await call('GET', '/support-access', undefined, l.token)).body.active, true)
+    assert.equal((await call('POST', `/admin/orgs/${id}/support-session`, {}, FIN)).status, 403) // finance has no workspace access
+    const ss = await call('POST', `/admin/orgs/${id}/support-session`, {}, SUP); assert.equal(ss.status, 200)
+    const T = ss.body.token
+    assert.equal((await call('GET', '/auth/me', undefined, T)).body.support, true)
+    assert.equal((await call('POST', '/units', { kind: 'apartment', count: 1, floor: 0 }, T)).status, 200) // helps design / add
+    assert.equal((await call('POST', '/support-access', { hours: 1 }, T)).status, 403)                       // cannot extend its own access
+    assert.equal((await call('PUT', '/mpesa/credentials', { shortcode: '174379', consumer_key: 'aaaaaaaaaa', consumer_secret: 'bbbbbbbbbb', passkey: 'cccccccccc' }, T)).status, 403)
+    assert.equal((await call('POST', '/auth/password', { current: 'x', next: 'another-long-pass-9' }, T)).status, 403)
+    const log = (await call('GET', `/admin/orgs/${id}/logs`, undefined, S)).body.audit
+    assert.ok(log.some((a: any) => a.action === 'support.session_opened')); assert.ok(log.some((a: any) => a.action === 'support.change' && JSON.parse(a.detail).path === '/units'))
+    assert.equal((await call('DELETE', '/support-access', undefined, l.token)).status, 200)
+    assert.equal((await call('GET', '/building', undefined, T)).status, 401) // the session dies with the grant
+  })
+})

@@ -118,6 +118,7 @@ function AccountModal({ id, me, onClose }: { id: string; me: AdminMe; onClose: (
   const qc = useQueryClient(), toast = useToast()
   const q = useQuery({ queryKey: ['a-org', id], queryFn: () => api<{ org: OrgRow; notes: { note: string; created_at: string; author: string }[]; history: { at: string; action: string; actor_role: string | null; detail: string | null }[] }>(`/admin/orgs/${id}`) })
   const [reason, setReason] = useState(''), [note, setNote] = useState(''), [days, setDays] = useState('7')
+  const [tab, setTab] = useState<'account' | 'billing' | 'logs' | 'support'>('account')
   const act = useMutation({
     mutationFn: (a: { path: string; body: object }) => api(`/admin/orgs/${id}/${a.path}`, { body: a.body }),
     onSuccess: () => { qc.invalidateQueries(); toast('Done'); setReason(''); setNote('') },
@@ -128,6 +129,11 @@ function AccountModal({ id, me, onClose }: { id: string; me: AdminMe; onClose: (
     <Modal title={o?.name ?? 'Account'} wide onClose={onClose}>
       {!o ? <Spinner /> : (
         <>
+          <div className="seg" role="tablist" style={{ marginBottom: 10 }}>{([['account', 'Account'], ['billing', 'Properties & billing'], ['logs', 'Logs'], ['support', 'Support']] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
+          {tab === 'billing' && <OrgBilling id={id} />}
+          {tab === 'logs' && <OrgLogs id={id} />}
+          {tab === 'support' && <OrgSupport id={id} name={o.name} />}
+          {tab === 'account' && <>
           <p><b>{STATUS_LABEL[o.status] ?? o.status}</b>{o.status_reason ? ` · ${o.status_reason}` : ''}{o.trial_ends_at ? ` · trial ends ${when(o.trial_ends_at)}` : ''}</p>
           <p className="muted small">{o.owner_name} · {o.owner_email} · {o.owner_phone} · {o.county ?? ''} · signed up {when(o.created_at)}</p>
           {full && (
@@ -146,6 +152,7 @@ function AccountModal({ id, me, onClose }: { id: string; me: AdminMe; onClose: (
           <h4>History</h4>
           <ul className="plain small">{q.data!.history.map((h, i) => <li key={i}>{when(h.at)} · <b>{h.action}</b>{h.detail ? ` · ${JSON.parse(h.detail).reason ?? ''}` : ''}</li>)}</ul>
           <ErrorBox error={act.error} />
+          </>}
         </>
       )}
     </Modal>
@@ -348,6 +355,106 @@ function AdminSettings({ me }: { me: AdminMe }) {
         {full && Object.keys(edit).length > 0 && <Field label="Reason for the change" hint="Stored in the audit log. Existing invoices keep the price they were issued at."><input value={why} onChange={(e) => setWhy(e.target.value)} /></Field>}
         <ErrorBox error={savePlan.error} />
       </div>
+    </>
+  )
+}
+
+// ---------------- per-landlord support views ----------------
+interface Overview {
+  org: OrgRow; billing: { plan_id: string | null; billing_period: string | null; period_end: string | null; credit_balance: number }
+  invoices: { id: string; number: string; plan_id: string; units: number; period: string; amount_due: number; paid_amount: number; status: string; due_date: string; kind: string }[]
+  properties: { id: number; name: string; location: string | null; units: number; occupied: number }[]
+  totals: { tenants: number; bills: number; payments: number; last_activity: string | null } | null
+  support_access: { active: boolean; expires_at?: string }; can: { bill: boolean; workspace: boolean }
+}
+function OrgBilling({ id }: { id: string }) {
+  const qc = useQueryClient(), toast = useToast()
+  const q = useQuery({ queryKey: ['a-org-ov', id], queryFn: () => api<Overview>(`/admin/orgs/${id}/overview`) })
+  const plans = useQuery({ queryKey: ['a-plans'], queryFn: () => api<{ items: { id: string; name: string }[] }>('/admin/plans') })
+  const [f, setF] = useState({ plan: 'starter', period: 'monthly', units: '', price: '', why: '' })
+  const [done, setDone] = useState<{ text: string } | null>(null)
+  const bill = useMutation({
+    mutationFn: () => api<{ whatsapp_text: string }>(`/admin/orgs/${id}/invoice`, { body: { plan: f.plan, period: f.period, ...(f.units ? { units: Number(f.units) } : {}), ...(f.price ? { override: { amount: Number(f.price), reason: f.why } } : {}) } }),
+    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ['a-org-ov', id] }); setDone({ text: r.whatsapp_text }); toast('Invoice created and emailed') },
+  })
+  if (!q.data) return <Spinner />
+  const d = q.data, units = d.properties.reduce((n, p) => n + p.units, 0)
+  return (
+    <>
+      <p className="small">Plan <b>{d.billing.plan_id ?? 'none'}</b>{d.billing.period_end ? ` · paid until ${d.billing.period_end.slice(0, 10)}` : ''}{d.billing.credit_balance ? ` · credit ${money(d.billing.credit_balance)}` : ''} · <b>{units}</b> units in {d.properties.length} propert{d.properties.length === 1 ? 'y' : 'ies'}</p>
+      {d.totals && <p className="muted small">{d.totals.tenants} tenants · {d.totals.bills} bills · {d.totals.payments} payments recorded{d.totals.last_activity ? ` · last payment ${d.totals.last_activity.slice(0, 10)}` : ''}. Tenant details are not shown here.</p>}
+      <h4>Properties</h4>
+      <table className="table"><thead><tr><th>Property</th><th>Units</th><th>Occupied</th></tr></thead><tbody>{d.properties.map((p) => <tr key={p.id}><td>{p.name}<div className="muted small">{p.location}</div></td><td>{p.units}</td><td>{p.occupied}</td></tr>)}</tbody></table>
+      <h4>Invoices</h4>
+      {d.invoices.length ? <table className="table"><thead><tr><th>No.</th><th>Plan</th><th>Amount</th><th>Paid</th><th>Status</th><th>Due</th></tr></thead><tbody>{d.invoices.map((i) => <tr key={i.id}><td>{i.number}</td><td>{i.plan_id} · {i.units}u · {i.period}</td><td>{money(i.amount_due)}</td><td>{money(i.paid_amount)}</td><td>{i.status.replace('_', ' ')}</td><td>{i.due_date.slice(0, 10)}</td></tr>)}</tbody></table> : <p className="muted small">No invoices yet.</p>}
+      {d.can.bill ? (
+        <>
+          <h4>Bill this landlord</h4>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <Field label="Plan"><select value={f.plan} onChange={(e) => setF({ ...f, plan: e.target.value })}>{(plans.data?.items ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
+            <Field label="Billing"><select value={f.period} onChange={(e) => setF({ ...f, period: e.target.value })}><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></Field>
+            <Field label="Units" hint={`Default ${units}`}><input style={{ width: 80 }} inputMode="numeric" value={f.units} onChange={(e) => setF({ ...f, units: e.target.value.replace(/\D/g, '') })} /></Field>
+            <Field label="Agreed price (optional)"><input style={{ width: 110 }} inputMode="numeric" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value.replace(/\D/g, '') })} /></Field>
+            {f.price && <Field label="Reason"><input value={f.why} onChange={(e) => setF({ ...f, why: e.target.value })} /></Field>}
+          </div>
+          <button className="btn primary" disabled={bill.isPending || (!!f.price && f.why.trim().length < 5)} onClick={() => bill.mutate()}>Create invoice and email payment details</button>
+          <ErrorBox error={bill.error} />
+          {done && <p className="small"><a className="btn sm" href={waLink(q.data.org.owner_phone, done.text)} target="_blank" rel="noreferrer">Send by WhatsApp</a></p>}
+        </>
+      ) : <p className="muted small">Your role can look but not bill. Finance and super admin can create invoices.</p>}
+    </>
+  )
+}
+
+function OrgLogs({ id }: { id: string }) {
+  const q = useQuery({ queryKey: ['a-org-logs', id], queryFn: () => api<{ audit: { id: number; at: string; actor_role: string | null; action: string; detail: string | null }[]; messages: { created_at: string; channel: string; recipient_masked: string; template: string; status: string }[]; mpesa: { created_at: string; amount: number; status: string; result_desc: string | null; initiated_by: string }[]; review: { created_at: string; reason: string; amount: number | null; resolved_at: string | null }[]; application: { ref: string | null; status: string; submitted_at: string | null; info_requested: string | null; applicant_reply: string | null } | null; submissions: { submitted_at: string; mpesa_code: string; amount_claimed: number; status: string; reject_reason: string | null; number: string }[] }>(`/admin/orgs/${id}/logs`) })
+  if (!q.data) return <Spinner />
+  const d = q.data
+  return (
+    <>
+      {d.application && <><h4>Application</h4><p className="small">{d.application.ref ?? 'draft'} · {d.application.status}{d.application.info_requested ? ` · asked: ${d.application.info_requested}` : ''}{d.application.applicant_reply ? ` · replied: ${d.application.applicant_reply}` : ''}</p></>}
+      <h4>Payment submissions</h4>
+      {d.submissions.length ? <ul className="plain small">{d.submissions.map((s, i) => <li key={i}>{when(s.submitted_at)} · {s.number} · {s.mpesa_code} · {money(s.amount_claimed)} · <b>{s.status}</b>{s.reject_reason ? ` (${s.reject_reason})` : ''}</li>)}</ul> : <p className="muted small">None.</p>}
+      <h4>Tenant M-Pesa prompts</h4>
+      {d.mpesa.length ? <ul className="plain small">{d.mpesa.map((m, i) => <li key={i}>{when(m.created_at)} · {money(m.amount)} · {m.status}{m.result_desc ? ` · ${m.result_desc}` : ''} · by {m.initiated_by}</li>)}</ul> : <p className="muted small">None.</p>}
+      {d.review.length > 0 && <><h4>Payments needing review</h4><ul className="plain small">{d.review.map((r, i) => <li key={i}>{when(r.created_at)} · {r.reason}{r.amount ? ` (${money(r.amount)})` : ''} · {r.resolved_at ? 'resolved' : 'open'}</li>)}</ul></>}
+      <h4>Messages queued to the owner</h4>
+      {d.messages.length ? <ul className="plain small">{d.messages.map((m, i) => <li key={i}>{when(m.created_at)} · {m.channel} to {m.recipient_masked} · {m.template} · <b>{m.status.replace('_', ' ')}</b></li>)}</ul> : <p className="muted small">None.</p>}
+      <h4>Account history</h4>
+      <ul className="plain small">{d.audit.map((a) => <li key={a.id}>{when(a.at)} · {a.actor_role ?? 'system'} · <b>{a.action}</b>{a.detail ? <span className="muted"> {a.detail.slice(0, 140)}</span> : null}</li>)}</ul>
+    </>
+  )
+}
+
+function OrgSupport({ id, name }: { id: string; name: string }) {
+  const qc = useQueryClient(), toast = useToast()
+  const q = useQuery({ queryKey: ['a-org-ov', id], queryFn: () => api<Overview>(`/admin/orgs/${id}/overview`) })
+  const [reason, setReason] = useState('')
+  const ask = useMutation({ mutationFn: () => api(`/admin/orgs/${id}/request-access`, { body: { reason } }), onSuccess: () => { setReason(''); toast('Request emailed to the landlord'); qc.invalidateQueries({ queryKey: ['a-org-logs', id] }) } })
+  const open = useMutation({
+    mutationFn: () => api<{ token: string }>(`/admin/orgs/${id}/support-session`, { body: {} }),
+    onSuccess: (r) => { window.open(`${BASE}#support=${r.token}`, '_blank', 'noopener'); toast('Opened in a new tab') },
+  })
+  if (!q.data) return <Spinner />
+  const g = q.data.support_access
+  return (
+    <>
+      <p className="small">To help {name} design their building, add tenants or fix a problem, you open their workspace as them. They must switch this on first, from their Plans tab. It lasts as long as they choose (up to 3 days), they can switch it off at any time, and every change you make is logged with your name.</p>
+      {g.active
+        ? <p>✅ Access is <b>on</b> until {when(g.expires_at!)}.</p>
+        : <p>🔒 Access is <b>off</b>. You cannot see their tenants or properties in detail.</p>}
+      {q.data.can.workspace ? (
+        <>
+          <button className="btn primary" disabled={!g.active || open.isPending} onClick={() => open.mutate()}>Open their workspace</button>
+          {!g.active && (
+            <>
+              <Field label="Ask them for access" hint="They get an email saying why."><input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Help setting up your floors" /></Field>
+              <button className="btn" disabled={reason.trim().length < 5 || ask.isPending} onClick={() => ask.mutate()}>Email the request</button>
+            </>
+          )}
+        </>
+      ) : <p className="muted small">Only support and super admin can open a workspace.</p>}
+      <ErrorBox error={open.error ?? ask.error} />
     </>
   )
 }

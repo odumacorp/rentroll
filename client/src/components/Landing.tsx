@@ -181,13 +181,22 @@ export function Landing({ onDone }: { onDone: () => void }) {
       </section>
 
       <section id="how" className="l-section alt">
-        <h2>Up and running in three steps</h2>
-        <ol className="steps">
-          <li><b>1</b><h3>Add your property</h3><p>Pick a layout or upload a blueprint, then add units and shops.</p></li>
-          <li><b>2</b><h3>Add tenants and rates</h3><p>Set rent, water and electricity once per unit.</p></li>
-          <li><b>3</b><h3>Bill, remind, relax</h3><p>Generate the month, send notices, record payments.</p></li>
-        </ol>
-        <div className="cta center"><button className="btn primary lg" onClick={() => open('signup')}>Get started</button><button className="btn lg" disabled={busy} onClick={demo}>Explore the demo</button></div>
+        <h2>{LIVE ? 'Get your app in four steps' : 'Up and running in three steps'}</h2>
+        {LIVE ? (
+          <ol className="steps four">
+            <li><b>1</b><h3>Apply</h3><p>Tell us about your properties and the units in each. It takes a few minutes.</p></li>
+            <li><b>2</b><h3>Get approved</h3><p>We review your application and email you the decision and your price.</p></li>
+            <li><b>3</b><h3>Pay by M-Pesa</h3><p>Pay the invoice and report the M-Pesa code. We confirm it and switch you on.</p></li>
+            <li><b>4</b><h3>Install on your phone</h3><p>Add RentRoll to your home screen, then bill, remind and record payments.</p></li>
+          </ol>
+        ) : (
+          <ol className="steps">
+            <li><b>1</b><h3>Add your property</h3><p>Pick a layout or upload a blueprint, then add units and shops.</p></li>
+            <li><b>2</b><h3>Add tenants and rates</h3><p>Set rent, water and electricity once per unit.</p></li>
+            <li><b>3</b><h3>Bill, remind, relax</h3><p>Generate the month, send notices, record payments.</p></li>
+          </ol>
+        )}
+        <div className="cta center"><button className="btn primary lg" onClick={() => open('signup')}>{LIVE ? 'Apply for my app' : 'Get started'}</button><button className="btn lg" disabled={busy} onClick={demo}>{LIVE ? 'Try the demo' : 'Explore the demo'}</button></div>
       </section>
 
       <section id="pricing" className="l-section">

@@ -4,6 +4,7 @@ import { api } from '../api'
 import { LIVE } from '../live'
 import { ErrorBox, Field, useToast } from './ui'
 import { PricingTable, kes } from './Pricing'
+import { inSupportMode } from '../api'
 
 interface Invoice { id: string; number: string; plan_name: string; amount_due: number; paid_amount: number; status: string; due_date: string; kind: string }
 interface Sub {
@@ -65,6 +66,62 @@ function Subscription() {
   )
 }
 
+function SupportAccess() {
+  const qc = useQueryClient(), toast = useToast()
+  const q = useQuery({ queryKey: ['support-access'], queryFn: () => api<{ active: boolean; expires_at: string | null }>('/support-access') })
+  const [hours, setHours] = useState('24')
+  const grant = useMutation({ mutationFn: () => api('/support-access', { body: { hours: Number(hours) } }), onSuccess: () => { qc.invalidateQueries({ queryKey: ['support-access'] }); toast('Support can now help you') } })
+  const revoke = useMutation({ mutationFn: () => api('/support-access', { method: 'DELETE' }), onSuccess: () => { qc.invalidateQueries({ queryKey: ['support-access'] }); toast('Support access switched off') } })
+  return (
+    <section className="card">
+      <h3>Support access</h3>
+      <p className="muted small">If you ask RentRoll support for help, you can let them into your workspace for a limited time to set things up with you. Without this switch on, support cannot see your properties or tenants. Everything they change is logged.</p>
+      {q.data?.active
+        ? <><p>Support access is <b>on</b> until {new Date(q.data.expires_at!).toLocaleString('en-KE', { timeZone: 'Africa/Nairobi', dateStyle: 'medium', timeStyle: 'short' })}.</p><button className="btn danger" disabled={revoke.isPending} onClick={() => revoke.mutate()}>Switch off now</button></>
+        : <div className="row"><Field label="Allow support for"><select value={hours} onChange={(e) => setHours(e.target.value)}>{[['1', '1 hour'], ['4', '4 hours'], ['24', '24 hours'], ['72', '3 days']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field><button className="btn primary" disabled={grant.isPending} onClick={() => grant.mutate()}>Allow support access</button></div>}
+      <ErrorBox error={grant.error ?? revoke.error} />
+    </section>
+  )
+}
+
+function MpesaSetup() {
+  const qc = useQueryClient(), toast = useToast()
+  const q = useQuery({ queryKey: ['mpesa-creds'], queryFn: () => api<{ configured: boolean; env?: string; shortcode?: string; callback_url?: string }>('/mpesa/credentials') })
+  const [f, setF] = useState({ shortcode: '', consumer_key: '', consumer_secret: '', passkey: '' })
+  const save = useMutation({ mutationFn: () => api('/mpesa/credentials', { method: 'PUT', body: { env: 'sandbox', ...f } }), onSuccess: () => { setF({ shortcode: '', consumer_key: '', consumer_secret: '', passkey: '' }); qc.invalidateQueries({ queryKey: ['mpesa-creds'] }); toast('M-Pesa details saved') } })
+  const remove = useMutation({ mutationFn: () => api('/mpesa/credentials', { method: 'DELETE' }), onSuccess: () => { qc.invalidateQueries({ queryKey: ['mpesa-creds'] }); toast('Removed') } })
+  const rq = useQuery({ queryKey: ['mpesa-review'], queryFn: () => api<{ review: { id: number; reason: string; amount: number | null; receipt: string | null; created_at: string }[] }>('/mpesa/requests'), enabled: !!q.data?.configured })
+  const resolve = useMutation({ mutationFn: (id: number) => api(`/mpesa/review/${id}/resolve`, { body: { note: 'Checked against my M-Pesa statement' } }), onSuccess: () => qc.invalidateQueries({ queryKey: ['mpesa-review'] }) })
+  return (
+    <section className="card">
+      <h3>Tenant M-Pesa payments</h3>
+      <p className="muted small">Let tenants pay rent by M-Pesa prompt, into your own paybill or till, with your own Safaricom Daraja app. Your keys are stored encrypted and are never shown again. This is the <b>sandbox</b> (test mode): no real money moves until live M-Pesa is switched on.</p>
+      {q.data?.configured ? (
+        <>
+          <p>Connected (sandbox) · shortcode <b>{q.data.shortcode}</b></p>
+          <p className="small">Callback address to register in your Daraja app:<br /><code style={{ wordBreak: 'break-all' }}>{q.data.callback_url}</code></p>
+          <p className="small">Share this payment page with your tenants:<br /><code style={{ wordBreak: 'break-all' }}>{`${location.origin}${location.pathname}#/pay/${(qc.getQueryData<any>(['me']))?.org?.slug ?? ''}`}</code> <button type="button" className="btn sm" onClick={() => navigator.clipboard?.writeText(`${location.origin}${location.pathname}#/pay/${(qc.getQueryData<any>(['me']))?.org?.slug ?? ''}`).then(() => toast('Link copied'))}>Copy link</button></p>
+          {rq.data && rq.data.review.length > 0 && (
+            <div className="card tight"><b>Check these payments</b>
+              <ul>{rq.data.review.map((r) => <li key={r.id} className="small">{r.reason}{r.amount ? ` (KSh ${r.amount})` : ''}{r.receipt ? ` · ${r.receipt}` : ''} <button className="btn sm" onClick={() => resolve.mutate(r.id)}>I have checked this</button></li>)}</ul>
+              <p className="muted small">Money found here is not in your books yet. If it is on your M-Pesa statement, record it under Bills, then Record payment.</p></div>
+          )}
+          <button className="btn danger" disabled={remove.isPending} onClick={() => remove.mutate()}>Remove M-Pesa details</button>
+        </>
+      ) : (
+        <form className="form" onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
+          <Field label="Paybill or till (shortcode)"><input value={f.shortcode} inputMode="numeric" onChange={(e) => setF({ ...f, shortcode: e.target.value })} /></Field>
+          <Field label="Consumer key"><input value={f.consumer_key} autoComplete="off" onChange={(e) => setF({ ...f, consumer_key: e.target.value })} /></Field>
+          <Field label="Consumer secret"><input type="password" value={f.consumer_secret} autoComplete="off" onChange={(e) => setF({ ...f, consumer_secret: e.target.value })} /></Field>
+          <Field label="Passkey"><input type="password" value={f.passkey} autoComplete="off" onChange={(e) => setF({ ...f, passkey: e.target.value })} /></Field>
+          <button className="btn primary" disabled={save.isPending}>Save (sandbox)</button>
+        </form>
+      )}
+      <ErrorBox error={save.error ?? remove.error} />
+    </section>
+  )
+}
+
 /** The "Plans" tab: what each plan costs, and (when signed in to the live app) your own subscription and invoices. */
 export function PlansPage() {
   const me = useQuery({ queryKey: ['me-plan'], queryFn: () => (LIVE ? api<Sub>('/subscription') : Promise.resolve(null)) })
@@ -72,6 +129,8 @@ export function PlansPage() {
     <div className="plans-page page">
       <h1>Plans and prices</h1>
       {LIVE && <Subscription />}
+      {LIVE && !inSupportMode() && <MpesaSetup />}
+      {LIVE && !inSupportMode() && <SupportAccess />}
       <section><h3>All plans</h3><PricingTable current={me.data?.plan?.id ?? null} /></section>
     </div>
   )
