@@ -2,9 +2,11 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { OrgDO } from './org-do'
 import { admin } from './admin'
+import { landlord } from './landlord'
+import { runRenewals } from './renewals'
 import { checkPassword, hashPassword, isBreached, maskEmail, maskPhone, normalisePhone, otp, randomHex, sha256 } from './crypto'
 import type { Env } from './env'
-import { audit, clientIp, fail, issueCode, limited, newSession, now, plusMinutes, queueMessage, turnstileOk, type C } from './lib'
+import { audit, session, publicOrg, clientIp, fail, issueCode, limited, newSession, now, plusMinutes, queueMessage, turnstileOk, type C } from './lib'
 
 export { OrgDO }
 
@@ -22,18 +24,6 @@ app.use('*', async (c, next) => {
   c.header('Strict-Transport-Security', 'max-age=63072000; includeSubDomains')
 })
 
-interface Sess { sid: string; user: any; org: any | null; role: string | null }
-async function session(c: C): Promise<Sess | null> {
-  const h = c.req.header('authorization')
-  if (!h?.startsWith('Bearer ')) return null
-  const sid = await sha256(h.slice(7))
-  const s = await c.env.CONTROL.prepare(`SELECT s.id sid, s.expires_at, s.revoked_at, s.kind, u.id uid, u.email, u.name, u.phone, u.email_verified_at, u.phone_verified_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`).bind(sid).first<any>()
-  if (!s || s.revoked_at || s.expires_at < now() || s.kind !== 'landlord') return null
-  const m = await c.env.CONTROL.prepare(`SELECT o.*, m.role FROM memberships m JOIN orgs o ON o.id = m.org_id WHERE m.user_id = ? ORDER BY o.created_at LIMIT 1`).bind(s.uid).first<any>()
-  return { sid, user: { id: s.uid, email: s.email, name: s.name, phone: s.phone, email_verified: !!s.email_verified_at, phone_verified: !!s.phone_verified_at }, org: m ?? null, role: m?.role ?? null }
-}
-const publicOrg = (o: any) => o && ({ id: o.id, name: o.name, slug: o.slug, status: o.status, status_reason: o.status_reason, brand_color: o.brand_color, property_type: o.property_type, language: o.language, modules: JSON.parse(o.modules), trial_ends_at: o.trial_ends_at })
-
 // ---------- public ----------
 app.get('/api/health', async (c) => {
   await c.env.CONTROL.prepare('SELECT 1').first()
@@ -45,7 +35,7 @@ const PASSWORD = z.string().min(10, 'Use at least 10 characters').max(128)
 app.post('/api/auth/register', async (c) => {
   if (await limited(c.env, `reg:${clientIp(c)}`, 10, 3600)) return fail(c, 429, 'Too many sign-ups from this network. Try again later.')
   const b = z.object({
-    name: z.string().trim().min(2).max(80), business: z.string().trim().min(2).max(80), phone: z.string().trim(), email: z.string().trim().email().max(120),
+    name: z.string().trim().min(2).max(80), business: z.string().trim().min(2).max(80).optional(), phone: z.string().trim(), email: z.string().trim().email().max(120),
     password: PASSWORD, county: z.string().trim().max(40).optional(), units: z.number().int().min(0).max(100000).optional(),
     accept_terms: z.literal(true, { error: 'Accept the terms and privacy policy to continue' }), turnstile: z.string().optional(),
   }).safeParse(await c.req.json().catch(() => ({})))
@@ -59,18 +49,19 @@ app.post('/api/auth/register', async (c) => {
   // same answer whether or not the email exists would need email-based flows; sign-up must say so, sign-in must not
   if (await c.env.CONTROL.prepare('SELECT 1 FROM users WHERE email = ?').bind(email).first()) return fail(c, 409, 'An account with this email already exists. Try signing in.')
   const userId = randomHex(12), orgId = randomHex(12)
-  let slug = d.business.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'landlord'
+  const business = d.business ?? `${d.name.split(' ')[0]}'s properties`
+  let slug = business.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'landlord'
   if (await c.env.CONTROL.prepare('SELECT 1 FROM orgs WHERE slug = ?').bind(slug).first()) slug += '-' + randomHex(2)
   await c.env.CONTROL.batch([
     c.env.CONTROL.prepare('INSERT INTO users (id, email, phone, name, password_hash) VALUES (?,?,?,?,?)').bind(userId, email, phone, d.name, await hashPassword(d.password)),
-    c.env.CONTROL.prepare('INSERT INTO orgs (id, name, slug, county, approx_units, terms_accepted_at) VALUES (?,?,?,?,?,?)').bind(orgId, d.business, slug, d.county ?? null, d.units ?? null, now()),
+    c.env.CONTROL.prepare('INSERT INTO orgs (id, name, slug, county, approx_units, terms_accepted_at) VALUES (?,?,?,?,?,?)').bind(orgId, business, slug, d.county ?? null, d.units ?? null, now()),
     c.env.CONTROL.prepare("INSERT INTO memberships (org_id, user_id, role) VALUES (?,?,'owner')").bind(orgId, userId),
+    c.env.CONTROL.prepare('INSERT INTO applications (id, org_id, user_id) VALUES (?,?,?)').bind(randomHex(12), orgId, userId),
   ])
   await audit(c.env, { actor: userId, role: 'owner', org: orgId, action: 'org.registered' })
   const emailCode = await issueCode(c.env, userId, 'verify_email', email)
-  const phoneCode = await issueCode(c.env, userId, 'verify_phone', phone)
   const token = await newSession(c, userId)
-  return c.json({ token, needs: ['email', 'phone'], ...(c.env.ENVIRONMENT === 'development' ? { dev_codes: { email: emailCode, phone: phoneCode } } : {}) })
+  return c.json({ token, needs: ['email'], ...(c.env.ENVIRONMENT === 'development' ? { dev_codes: { email: emailCode } } : {}) })
 })
 
 app.post('/api/auth/login', async (c) => {
@@ -100,7 +91,7 @@ app.get('/api/auth/me', async (c) => {
 app.post('/api/auth/verify', async (c) => {
   const s = await session(c)
   if (!s) return fail(c, 401, 'Not signed in')
-  const b = z.object({ channel: z.enum(['email', 'phone']), code: z.string().regex(/^\d{6}$/) }).safeParse(await c.req.json().catch(() => ({})))
+  const b = z.object({ channel: z.literal('email'), code: z.string().regex(/^\d{6}$/) }).safeParse(await c.req.json().catch(() => ({})))
   if (!b.success) return fail(c, 400, 'Enter the 6-digit code')
   if (await limited(c.env, `verify:${s.user.id}`, 10, 900)) return fail(c, 429, 'Too many attempts. Request a new code in a few minutes.')
   const purpose = b.data.channel === 'email' ? 'verify_email' : 'verify_phone'
@@ -114,23 +105,19 @@ app.post('/api/auth/verify', async (c) => {
     c.env.CONTROL.prepare('UPDATE otp_codes SET used_at = ? WHERE id = ?').bind(now(), row.id),
     c.env.CONTROL.prepare(`UPDATE users SET ${b.data.channel}_verified_at = ? WHERE id = ?`).bind(now(), s.user.id),
   ])
-  const u = await c.env.CONTROL.prepare('SELECT email_verified_at, phone_verified_at FROM users WHERE id = ?').bind(s.user.id).first<any>()
-  if (u.email_verified_at && u.phone_verified_at && s.org?.status === 'pending_verification') {
-    const auto = (await c.env.CONTROL.prepare("SELECT value FROM settings WHERE key = 'auto_approve'").first<any>())?.value === 'true'
-    const days = Number((await c.env.CONTROL.prepare("SELECT value FROM settings WHERE key = 'trial_days'").first<any>())?.value ?? 14)
-    if (auto) await c.env.CONTROL.prepare("UPDATE orgs SET status = 'trial', approved_at = ?, trial_ends_at = ? WHERE id = ?").bind(now(), new Date(Date.now() + days * 864e5).toISOString(), s.org.id).run()
-    else await c.env.CONTROL.prepare("UPDATE orgs SET status = 'pending_approval' WHERE id = ?").bind(s.org.id).run()
-    await audit(c.env, { actor: s.user.id, role: s.role, org: s.org.id, action: auto ? 'org.auto_approved' : 'org.verified' })
+  if (s.org?.status === 'pending_verification') {
+    await c.env.CONTROL.prepare("UPDATE orgs SET status = 'pending_approval' WHERE id = ?").bind(s.org.id).run()
+    await audit(c.env, { actor: s.user.id, role: s.role, org: s.org.id, action: 'org.email_verified' })
   }
   return c.json({ ok: true })
 })
 app.post('/api/auth/resend', async (c) => {
   const s = await session(c)
   if (!s) return fail(c, 401, 'Not signed in')
-  const channel = z.enum(['email', 'phone']).safeParse(((await c.req.json().catch(() => ({}))) as any).channel)
-  if (!channel.success) return fail(c, 400, 'Choose email or phone')
+  const channel = z.literal('email').safeParse(((await c.req.json().catch(() => ({}))) as any).channel ?? 'email')
+  if (!channel.success) return fail(c, 400, 'Only the email address is verified by code')
   if (await limited(c.env, `resend:${s.user.id}:${channel.data}`, 3, 3600)) return fail(c, 429, 'You can request three codes per hour.')
-  const code = await issueCode(c.env, s.user.id, channel.data === 'email' ? 'verify_email' : 'verify_phone', channel.data === 'email' ? s.user.email : s.user.phone)
+  const code = await issueCode(c.env, s.user.id, 'verify_email', s.user.email)
   return c.json({ ok: true, ...(c.env.ENVIRONMENT === 'development' ? { dev_code: code } : {}) })
 })
 app.post('/api/auth/password', async (c) => {
@@ -150,6 +137,7 @@ app.post('/api/auth/password', async (c) => {
 })
 
 app.route('/api/admin', admin) // must come before the catch-all below
+app.route('/api', landlord)
 
 // ---------- landlord data: status and role gate, then the organisation's own database ----------
 const COMMS = [/^\/notify\//, /^\/bills\/\d+\/send$/, /^\/mpesa\//]
@@ -167,7 +155,8 @@ app.all('/api/*', async (c) => {
   if (st === 'suspended') return fail(c, 403, `This account is suspended${s.org.status_reason ? `: ${s.org.status_reason}` : ''}. Contact support.`, 'suspended')
   if (st === 'rejected' || st === 'closed') return fail(c, 403, `This account is ${st}.`, st)
   if (st === 'read_only' && write) return fail(c, 403, 'Your account is read-only until the subscription is paid.', 'read_only')
-  if (st === 'pending_approval' && write && COMMS.some((r) => r.test(path))) return fail(c, 403, 'You can message tenants and collect payments once your account is approved.', 'pending_approval')
+  if ((st === 'pending_approval' || st === 'awaiting_payment') && write && COMMS.some((r) => r.test(path)))
+    return st === 'awaiting_payment' ? fail(c, 403, 'Messaging and collections unlock once your payment is confirmed.', 'awaiting_payment') : fail(c, 403, 'You can message tenants and collect payments once your account is approved.', 'pending_approval')
 
   if (s.role === 'accountant' && write && !/^\/(payments|expenses)/.test(path)) return fail(c, 403, 'Your role cannot change this')
   if (s.role === 'caretaker' && write && !CARETAKER_WRITE.some((r) => r.test(path))) return fail(c, 403, 'Your role cannot change this')
@@ -183,4 +172,7 @@ app.all('/api/*', async (c) => {
 
 app.notFound((c) => fail(c, 404, 'Not found'))
 app.onError((e, c) => { console.error(e); return fail(c, 500, 'Something went wrong') })
-export default app
+export default {
+  fetch: (req: Request, env: Env, ctx?: ExecutionContext) => app.fetch(req, env, ctx),
+  async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) { ctx.waitUntil(runRenewals(env)) },
+}

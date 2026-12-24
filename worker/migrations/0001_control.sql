@@ -17,7 +17,7 @@ CREATE TABLE orgs (
   name TEXT NOT NULL,
   slug TEXT NOT NULL UNIQUE,
   status TEXT NOT NULL DEFAULT 'pending_verification'
-    CHECK (status IN ('pending_verification','pending_approval','trial','active','past_due','read_only','rejected','suspended','closed')),
+    CHECK (status IN ('pending_verification','pending_approval','awaiting_payment','trial','active','past_due','read_only','rejected','suspended','closed')),
   status_reason TEXT,
   county TEXT,
   approx_units INTEGER,

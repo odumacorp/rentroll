@@ -52,3 +52,16 @@ export async function newSession(c: C, userId: string) {
     .bind(await sha256(token), userId, new Date(Date.now() + SESSION_DAYS * 864e5).toISOString(), clientIp(c).replace(/(\d+)\.(\d+)\.\d+\.\d+/, '$1.$2.x.x'), (c.req.header('user-agent') ?? '').slice(0, 200)).run()
   return token
 }
+
+export interface Sess { sid: string; user: any; org: any | null; role: string | null }
+export async function session(c: C): Promise<Sess | null> {
+  const h = c.req.header('authorization')
+  if (!h?.startsWith('Bearer ')) return null
+  const sid = await sha256(h.slice(7))
+  const s = await c.env.CONTROL.prepare(`SELECT s.id sid, s.expires_at, s.revoked_at, s.kind, u.id uid, u.email, u.name, u.phone, u.email_verified_at, u.phone_verified_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?`).bind(sid).first<any>()
+  if (!s || s.revoked_at || s.expires_at < now() || s.kind !== 'landlord') return null
+  const m = await c.env.CONTROL.prepare(`SELECT o.*, m.role FROM memberships m JOIN orgs o ON o.id = m.org_id WHERE m.user_id = ? ORDER BY o.created_at LIMIT 1`).bind(s.uid).first<any>()
+  return { sid, user: { id: s.uid, email: s.email, name: s.name, phone: s.phone, email_verified: !!s.email_verified_at, phone_verified: !!s.phone_verified_at }, org: m ?? null, role: m?.role ?? null }
+}
+export const publicOrg = (o: any) => o && ({ id: o.id, name: o.name, slug: o.slug, status: o.status, status_reason: o.status_reason, brand_color: o.brand_color, property_type: o.property_type, language: o.language, modules: JSON.parse(o.modules), trial_ends_at: o.trial_ends_at, plan_id: o.plan_id, billing_period: o.billing_period, period_end: o.period_end, credit_balance: o.credit_balance })
+

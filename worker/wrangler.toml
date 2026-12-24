@@ -5,6 +5,8 @@ compatibility_flags = ["nodejs_compat"]
 
 [vars]
 ENVIRONMENT = "development"
+APP_URL = "http://localhost:5173"
+PAYMENT_PROVIDER = "manual"
 
 # Local development uses a throwaway database. Real ids go in per-environment config (see GO_LIVE.md).
 [[d1_databases]]
@@ -12,6 +14,9 @@ binding = "CONTROL"
 database_name = "rentroll-control"
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
+
+[triggers]
+crons = ["0 * * * *"]   # hourly: renewals, reminders, trial expiry
 
 [durable_objects]
 bindings = [{ name = "ORG", class_name = "OrgDO" }]

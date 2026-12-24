@@ -4,6 +4,7 @@ import app from '../src/index'
 import { hashPassword, randomHex } from '../src/crypto'
 import { totpAt } from '../src/totp'
 import { makeEnv } from './harness'
+import { runRenewals } from '../src/renewals'
 
 let env: ReturnType<typeof makeEnv>
 let ipn = 0
@@ -36,9 +37,19 @@ async function landlord(n: string) {
   const r = await call('POST', '/auth/register', { name: `Owner ${n}`, business: `Biz ${n}`, phone: `0722000${n.padStart(3, '0')}`, email: `l${n}@example.test`, password: 'correct-horse-9', county: 'Nakuru', units: 12, accept_terms: true })
   const t = r.body.token
   await call('POST', '/auth/verify', { channel: 'email', code: r.body.dev_codes.email }, t)
-  await call('POST', '/auth/verify', { channel: 'phone', code: r.body.dev_codes.phone }, t)
   return { token: t as string, email: `l${n}@example.test` }
 }
+const UNITS = { single_room: 4, bedsitter: 6, br1: 2 }
+const detailsFor = (n: string) => ({ business: `Biz ${n}`, county: 'Nakuru', town: 'Nakuru Town', role: 'landlord', properties: [{ name: 'Main block', area: 'Milimani', units: UNITS }] })
+/** A landlord with a submitted application (12 units), waiting in the queue. */
+async function applicant(n: string) {
+  const l = await landlord(n)
+  assert.equal((await call('PUT', '/application', { details: detailsFor(n) }, l.token)).status, 200)
+  assert.equal((await call('PUT', '/application', { needs: { plan: 'growth', period: 'monthly', modules: ['water'] } }, l.token)).status, 200)
+  const r = await call('POST', '/application/submit', {}, l.token); assert.equal(r.status, 200, JSON.stringify(r.body))
+  return { ...l, ref: r.body.application.ref as string, appId: r.body.application.id as string }
+}
+const appIdOf = async (email: string) => (await env.CONTROL.prepare('SELECT a.id FROM applications a JOIN users u ON u.id = a.user_id WHERE u.email = ?').bind(email).first<any>()).id
 const orgIdOf = async (email: string) => (await env.CONTROL.prepare('SELECT m.org_id id FROM memberships m JOIN users u ON u.id = m.user_id WHERE u.email = ?').bind(email).first<any>()).id
 
 let S = '', SUP = '', FIN = ''
@@ -101,27 +112,28 @@ describe('admin sign-in', () => {
 
 describe('approvals', () => {
   test('a verified sign-up appears in the queue and the overview counts it', async () => {
-    const l = await landlord('2')
-    const q = await call('GET', '/admin/approvals', undefined, S)
+    const l = await applicant('2')
+    const q = await call('GET', '/admin/applications', undefined, S)
     const row = q.body.items.find((x: any) => x.owner_email === l.email)
-    assert.ok(row); assert.equal(row.county, 'Nakuru'); assert.equal(row.email_verified, 1); assert.equal(row.phone_verified, 1)
+    assert.ok(row); assert.equal(row.county, 'Nakuru'); assert.equal(row.email_verified, 1); assert.equal(row.total_units, 12); assert.equal(row.ref, l.ref)
+    assert.equal(row.recommendation.plan_id, 'per_unit'); assert.equal(row.recommendation.amount, 600)
     assert.ok((await call('GET', '/admin/overview', undefined, S)).body.pending_approvals >= 1)
   })
   test('approve starts the trial, unlocks messaging, tells the landlord and is audited', async () => {
-    const l = await landlord('3'); const id = await orgIdOf(l.email)
+    const l = await applicant('3'); const id = await orgIdOf(l.email)
     assert.equal((await call('POST', '/notify/bills', { bill_ids: [1], channel: 'sms', kind: 'bill' }, l.token)).status, 403)
-    const r = await call('POST', `/admin/orgs/${id}/approve`, {}, S); assert.equal(r.status, 200)
+    const r = await call('POST', `/admin/applications/${l.appId}/approve`, { mode: 'trial' }, S); assert.equal(r.status, 200, JSON.stringify(r.body))
     const me = (await call('GET', '/auth/me', undefined, l.token)).body.org
     assert.equal(me.status, 'trial'); assert.ok(me.trial_ends_at > new Date().toISOString())
     assert.notEqual((await call('POST', '/notify/bills', { bill_ids: [1], channel: 'sms', kind: 'bill' }, l.token)).status, 403)
-    const msg = await env.CONTROL.prepare("SELECT body FROM outbox WHERE template = 'org.approved' AND recipient = ?").bind(l.email).first<any>()
+    const msg = await env.CONTROL.prepare("SELECT body FROM outbox WHERE template = 'application.approved' AND recipient = ?").bind(l.email).first<any>()
     assert.match(msg.body, /approved/)
     const log = await call('GET', `/admin/orgs/${id}`, undefined, S)
-    assert.ok(log.body.history.some((h: any) => h.action === 'org.approved' && JSON.parse(h.detail).after === 'trial'))
+    assert.ok(log.body.history.some((h: any) => h.action === 'application.approved' && JSON.parse(h.detail).after === 'trial'))
   })
   test('approving twice is refused', async () => {
-    const id = await orgIdOf('l3@example.test')
-    assert.equal((await call('POST', `/admin/orgs/${id}/approve`, {}, S)).status, 409)
+    const aid = await appIdOf('l3@example.test')
+    assert.equal((await call('POST', `/admin/applications/${aid}/approve`, { mode: 'trial' }, S)).status, 409)
   })
   test('reject needs a reason, locks the landlord out and tells them why', async () => {
     const l = await landlord('4'); const id = await orgIdOf(l.email)
@@ -140,8 +152,8 @@ describe('approvals', () => {
 
 describe('suspend and reactivate', () => {
   test('suspending needs a reason, blocks the landlord immediately and shows them the reason', async () => {
-    const l = await landlord('6'); const id = await orgIdOf(l.email)
-    await call('POST', `/admin/orgs/${id}/approve`, {}, S)
+    const l = await applicant('6'); const id = await orgIdOf(l.email)
+    await call('POST', `/admin/applications/${l.appId}/approve`, { mode: 'trial' }, S)
     assert.equal((await call('POST', `/admin/orgs/${id}/suspend`, { reason: '' }, S)).status, 400)
     assert.equal((await call('POST', `/admin/orgs/${id}/suspend`, { reason: 'Unpaid and unreachable' }, S)).status, 200)
     const r = await call('GET', '/building', undefined, l.token)
@@ -166,7 +178,7 @@ describe('roles and audit', () => {
   test('support cannot approve or suspend; finance cannot write', async () => {
     const id = await orgIdOf('l6@example.test')
     assert.equal((await call('POST', `/admin/orgs/${id}/suspend`, { reason: 'trying it' }, SUP)).status, 403)
-    assert.equal((await call('POST', `/admin/orgs/${id}/approve`, {}, SUP)).status, 403)
+    assert.equal((await call('POST', `/admin/applications/${await appIdOf('l6@example.test')}/approve`, { mode: 'trial' }, SUP)).status, 403)
     assert.equal((await call('POST', `/admin/orgs/${id}/notes`, { note: 'hi' }, FIN)).status, 403)
     assert.equal((await call('GET', '/admin/overview', undefined, FIN)).status, 200)
     assert.equal((await call('GET', '/admin/audit', undefined, SUP)).status, 403)
@@ -182,8 +194,133 @@ describe('roles and audit', () => {
   })
   test('every decision is in the audit log with who, what and before/after', async () => {
     const a = (await call('GET', '/admin/audit', undefined, S)).body.items
-    for (const action of ['org.approved', 'org.rejected', 'org.suspended', 'org.reactivated', 'org.trial_extended', 'admin.signed_in']) assert.ok(a.some((x: any) => x.action === action), action)
+    for (const action of ['application.approved', 'org.rejected', 'org.suspended', 'org.reactivated', 'org.trial_extended', 'admin.signed_in']) assert.ok(a.some((x: any) => x.action === action), action)
     const s = a.find((x: any) => x.action === 'org.suspended')
     assert.equal(s.actor_role, 'super_admin'); assert.equal(JSON.parse(s.detail).before, 'trial')
+  })
+})
+
+
+describe('manual subscription payments', () => {
+  let l: Awaited<ReturnType<typeof applicant>>, invId = '', invNo = '', payId = ''
+  const TOTP = async () => totpAt(await unsealFor('boss@oduma.test'))
+  test('payment details can only be changed by a super admin who re-enters a current code, and it alerts', async () => {
+    const d = { mpesa_number: '0700000000', till_or_paybill: '', registered_name: 'Oduma Corp', instructions: '' }
+    assert.equal((await call('PUT', '/admin/settings/payment-details', { details: d, totp: '000000' }, S)).status, 400)
+    assert.equal((await call('PUT', '/admin/settings/payment-details', { details: d, totp: await TOTP() }, FIN)).status, 403)
+    await call('PUT', '/admin/settings/notify-email', { email: 'alerts@oduma.test', totp: await TOTP() }, S)
+    const r = await call('PUT', '/admin/settings/payment-details', { details: d, totp: await TOTP() }, S); assert.equal(r.status, 200, JSON.stringify(r.body))
+    assert.ok(await env.CONTROL.prepare("SELECT 1 x FROM outbox WHERE template = 'settings.payment_details_changed' AND recipient = 'alerts@oduma.test'").first())
+  })
+  test('application submit emails the admin and the applicant and issues a reference', async () => {
+    l = await applicant('20')
+    assert.match(l.ref, /^RR-\d{4}-\d{4}$/)
+    assert.ok(await env.CONTROL.prepare("SELECT 1 x FROM outbox WHERE template = 'application.new' AND recipient = 'alerts@oduma.test'").first())
+    assert.ok(await env.CONTROL.prepare("SELECT 1 x FROM outbox WHERE template = 'application.received' AND recipient = ?").bind(l.email).first())
+    assert.equal((await call('POST', '/application/submit', {}, l.token)).status, 409)
+  })
+  test('the applicant can edit while waiting; the Free plan is refused above 3 units', async () => {
+    assert.equal((await call('PUT', '/application', { needs: { plan: 'starter', period: 'monthly' } }, l.token)).status, 200)
+    assert.equal((await call('POST', `/admin/applications/${l.appId}/approve`, { mode: 'free' }, S)).status, 400)
+  })
+  test('approving with payment creates an invoice, locks messaging, and the server prices it', async () => {
+    const pre = await call('POST', `/admin/applications/${l.appId}/preview`, { mode: 'request_payment', plan: 'starter' }, S)
+    assert.equal(pre.status, 200); assert.equal(pre.body.amount, 1200); assert.match(pre.body.message, /0700000000/)
+    const r = await call('POST', `/admin/applications/${l.appId}/approve`, { mode: 'request_payment', plan: 'starter' }, S); assert.equal(r.status, 200, JSON.stringify(r.body))
+    assert.equal(r.body.status, 'awaiting_payment'); assert.equal(r.body.invoice.amount_due, 1200)
+    assert.equal((await call('GET', '/auth/me', undefined, l.token)).body.org.status, 'awaiting_payment')
+    assert.equal((await call('POST', '/notify/bills', { bill_ids: [1], channel: 'sms', kind: 'bill' }, l.token)).status, 403)
+    assert.notEqual((await call('GET', '/building', undefined, l.token)).status, 403) // setup continues
+    const sub = (await call('GET', '/subscription', undefined, l.token)).body
+    assert.equal(sub.payment_details.mpesa_number, '0700000000'); invId = sub.invoices[0].id; invNo = sub.invoices[0].number
+  })
+  test('"I have paid" is only a submission: nothing is activated by a code alone', async () => {
+    const bad = await call('POST', `/invoices/${invId}/paid`, { code: 'short', amount: 1200, phone: '0722000020', paid_on: '2026-12-20' }, l.token); assert.equal(bad.status, 400)
+    const r = await call('POST', `/invoices/${invId}/paid`, { code: 'sa12bc34de', amount: 1000, phone: '0722000020', paid_on: '2026-12-20' }, l.token); assert.equal(r.status, 200)
+    assert.equal((await call('GET', '/auth/me', undefined, l.token)).body.org.status, 'awaiting_payment')
+    assert.ok(await env.CONTROL.prepare("SELECT 1 x FROM outbox WHERE template = 'payment.submitted'").first())
+  })
+  test('a code can be used once, and another landlord cannot pay my invoice', async () => {
+    assert.equal((await call('POST', `/invoices/${invId}/paid`, { code: 'SA12BC34DE', amount: 1200, phone: '0722000020', paid_on: '2026-12-20' }, l.token)).status, 409)
+    const other = await landlord('21')
+    assert.equal((await call('POST', `/invoices/${invId}/paid`, { code: 'ZZ12BC34DE', amount: 1200, phone: '0722000021', paid_on: '2026-12-20' }, other.token)).status, 404)
+  })
+  test('the confirm queue shows the amount mismatch; finance cannot be skipped by support', async () => {
+    const q = await call('GET', '/admin/payments', undefined, S)
+    const row = q.body.items.find((x: any) => x.mpesa_code === 'SA12BC34DE'); assert.ok(row); payId = row.id
+    assert.equal(row.amount_due, 1200); assert.ok(row.warnings.some((w: string) => /less than/.test(w)))
+    assert.equal((await call('GET', '/admin/payments', undefined, SUP)).status, 403)
+    assert.equal((await call('POST', `/admin/payments/${payId}/confirm`, {}, SUP)).status, 403)
+  })
+  test('a part payment is recorded but does not activate; the balance is paid with a second code', async () => {
+    const r = await call('POST', `/admin/payments/${payId}/confirm`, { amount: 1000 }, FIN); assert.equal(r.status, 200, JSON.stringify(r.body))
+    assert.equal(r.body.invoice_paid, false)
+    assert.equal((await call('GET', '/auth/me', undefined, l.token)).body.org.status, 'awaiting_payment')
+    assert.equal((await call('POST', `/admin/payments/${payId}/confirm`, {}, S)).status, 409) // already reviewed
+    assert.equal((await call('POST', `/invoices/${invId}/paid`, { code: 'SB12BC34DE', amount: 500, phone: '0722000020', paid_on: '2026-12-21' }, l.token)).status, 200)
+  })
+  test('rejecting needs a reason and frees nothing silently; confirming the rest activates, issues a receipt and keeps overpayment as credit', async () => {
+    const q = (await call('GET', '/admin/payments', undefined, S)).body.items.find((x: any) => x.mpesa_code === 'SB12BC34DE')
+    assert.equal((await call('POST', `/admin/payments/${q.id}/reject`, { reason: 'no' }, S)).status, 400)
+    const r = await call('POST', `/admin/payments/${q.id}/confirm`, { amount: 500 }, S); assert.equal(r.status, 200, JSON.stringify(r.body))
+    assert.equal(r.body.invoice_paid, true); assert.equal(r.body.surplus, 300); assert.match(r.body.receipt, /^RCPT-/)
+    const me = (await call('GET', '/auth/me', undefined, l.token)).body.org
+    assert.equal(me.status, 'active'); assert.equal(me.plan_id, 'starter'); assert.equal(me.credit_balance, 300); assert.ok(me.period_end > new Date().toISOString())
+    assert.notEqual((await call('POST', '/notify/bills', { bill_ids: [1], channel: 'sms', kind: 'bill' }, l.token)).status, 403)
+    assert.equal((await call('GET', '/subscription', undefined, l.token)).body.receipts.length, 2)
+  })
+  test('a rejected submission frees its code and tells the landlord why', async () => {
+    const m = await applicant('22'); await call('POST', `/admin/applications/${m.appId}/approve`, { mode: 'request_payment', plan: 'starter' }, S)
+    const inv = (await call('GET', '/subscription', undefined, m.token)).body.invoices[0]
+    await call('POST', `/invoices/${inv.id}/paid`, { code: 'RJ12BC34DE', amount: 1200, phone: '0722000022', paid_on: '2026-12-20' }, m.token)
+    const p = (await call('GET', '/admin/payments', undefined, S)).body.items.find((x: any) => x.mpesa_code === 'RJ12BC34DE')
+    assert.equal((await call('POST', `/admin/payments/${p.id}/reject`, { reason: 'Not on our statement' }, S)).status, 200)
+    assert.match((await env.CONTROL.prepare("SELECT body FROM outbox WHERE template = 'payment.rejected' AND recipient = ?").bind(m.email).first<any>()).body, /Not on our statement/)
+    assert.equal((await call('POST', `/invoices/${inv.id}/paid`, { code: 'RJ12BC34DE', amount: 1200, phone: '0722000022', paid_on: '2026-12-20' }, m.token)).status, 200)
+  })
+  test('activate Free and trial modes work, and payment cannot be requested without payment details', async () => {
+    const f = await applicant('23')
+    // 12 units, so lower the count by editing the application first
+    await call('PUT', '/application', { details: { ...detailsFor('23'), properties: [{ name: 'Small', area: '', units: { br1: 3 } }] } }, f.token)
+    assert.equal((await call('POST', `/admin/applications/${f.appId}/approve`, { mode: 'free' }, S)).status, 200)
+    assert.equal((await call('GET', '/auth/me', undefined, f.token)).body.org.status, 'active')
+    await env.CONTROL.prepare("UPDATE settings SET value = '{\"mpesa_number\":\"\",\"till_or_paybill\":\"\",\"registered_name\":\"\",\"instructions\":\"\"}' WHERE key = 'payment_details'").run()
+    const g = await applicant('24')
+    assert.equal((await call('POST', `/admin/applications/${g.appId}/approve`, { mode: 'request_payment', plan: 'starter' }, S)).status, 409)
+  })
+})
+
+describe('renewals', () => {
+  test('invoice, reminder, past due, read-only, then a confirmed payment restores access', async () => {
+    const l = await applicant('30'); const id = await orgIdOf(l.email)
+    await env.CONTROL.prepare("UPDATE settings SET value = '{\"mpesa_number\":\"0700000000\",\"till_or_paybill\":\"\",\"registered_name\":\"Oduma\",\"instructions\":\"\"}' WHERE key = 'payment_details'").run()
+    await call('POST', `/admin/applications/${l.appId}/approve`, { mode: 'trial' }, S)
+    const day = 864e5
+    await env.CONTROL.prepare("UPDATE orgs SET status = 'active', plan_id = 'starter', billing_period = 'monthly', period_end = ? WHERE id = ?").bind(new Date(Date.now() + 5 * day).toISOString(), id).run()
+    const r1 = await runRenewals(env); assert.ok(r1.invoices >= 1)
+    assert.equal((await runRenewals(env)).invoices, 0) // no duplicate invoice
+    const inv = (await call('GET', '/subscription', undefined, l.token)).body.invoices[0]
+    assert.equal(inv.kind, 'renewal'); assert.equal(inv.amount_due, 1200)
+    // 3 days after the due date the account is past due; after the grace period it is read-only
+    await env.CONTROL.prepare('UPDATE invoices SET due_date = ? WHERE id = ?').bind(new Date(Date.now() - 3 * day).toISOString(), inv.id).run()
+    await runRenewals(env)
+    assert.equal((await call('GET', '/auth/me', undefined, l.token)).body.org.status, 'past_due')
+    assert.ok(await env.CONTROL.prepare("SELECT 1 x FROM outbox WHERE template = 'invoice.reminder' AND recipient = ?").bind(l.email).first())
+    await env.CONTROL.prepare('UPDATE invoices SET due_date = ? WHERE id = ?').bind(new Date(Date.now() - 9 * day).toISOString(), inv.id).run()
+    await runRenewals(env)
+    assert.equal((await call('GET', '/auth/me', undefined, l.token)).body.org.status, 'read_only')
+    assert.equal((await call('POST', '/units', { name: 'X1' }, l.token)).status, 403) // writes blocked, reads allowed
+    assert.notEqual((await call('GET', '/building', undefined, l.token)).status, 403)
+    await call('POST', `/invoices/${inv.id}/paid`, { code: 'RN12BC34DE', amount: 1200, phone: '0722000030', paid_on: '2026-12-25' }, l.token)
+    const p = (await call('GET', '/admin/payments', undefined, S)).body.items.find((x: any) => x.mpesa_code === 'RN12BC34DE')
+    assert.equal((await call('POST', `/admin/payments/${p.id}/confirm`, {}, S)).status, 200)
+    assert.equal((await call('GET', '/auth/me', undefined, l.token)).body.org.status, 'active')
+  })
+  test('an ended trial becomes read-only, never deleted', async () => {
+    const l = await applicant('31'); const id = await orgIdOf(l.email)
+    await call('POST', `/admin/applications/${l.appId}/approve`, { mode: 'trial' }, S)
+    await env.CONTROL.prepare('UPDATE orgs SET trial_ends_at = ? WHERE id = ?').bind(new Date(Date.now() - 1000).toISOString(), id).run()
+    assert.ok((await runRenewals(env)).trials_ended >= 1)
+    assert.equal((await call('GET', '/auth/me', undefined, l.token)).body.org.status, 'read_only')
   })
 })

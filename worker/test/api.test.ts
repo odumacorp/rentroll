@@ -17,12 +17,11 @@ const signup = (n: string, over: Record<string, unknown> = {}) => callFrom(`10.0
 })
 const setStatus = (email: string, status: string, reason?: string) =>
   env.CONTROL.prepare('UPDATE orgs SET status = ?, status_reason = ? WHERE id = (SELECT m.org_id FROM memberships m JOIN users u ON u.id = m.user_id WHERE u.email = ?)').bind(status, reason ?? null, email).run()
-/** Sign up and verify email and phone: the account then waits for approval. */
+/** Sign up and verify the email (the admin confirms the phone during review): the account then waits for approval. */
 async function verified(n: string) {
   const r = await signup(n); assert.equal(r.status, 200, JSON.stringify(r.body))
   const t = r.body.token
   assert.equal((await call('POST', '/auth/verify', { channel: 'email', code: r.body.dev_codes.email }, t)).status, 200)
-  assert.equal((await call('POST', '/auth/verify', { channel: 'phone', code: r.body.dev_codes.phone }, t)).status, 200)
   return { token: t as string, email: `owner${n}@example.test` }
 }
 
@@ -35,7 +34,7 @@ describe('sign-up and verification', () => {
     assert.equal((await signup('1', { password: 'short' })).status, 400)
     assert.equal((await signup('1', { phone: '12345' })).status, 400)
   })
-  test('new account is locked until email and phone are verified, then waits for approval', async () => {
+  test('new account is locked until the email is verified, then waits for approval', async () => {
     const r = await signup('10'); assert.equal(r.status, 200)
     const t = r.body.token
     let me = (await call('GET', '/auth/me', undefined, t)).body
@@ -44,16 +43,14 @@ describe('sign-up and verification', () => {
     assert.equal(blocked.status, 403); assert.equal(blocked.body.code, 'pending_verification')
     assert.equal((await call('POST', '/auth/verify', { channel: 'email', code: '000000' }, t)).status, 400)
     assert.equal((await call('POST', '/auth/verify', { channel: 'email', code: r.body.dev_codes.email }, t)).status, 200)
-    assert.equal((await call('GET', '/auth/me', undefined, t)).body.org.status, 'pending_verification') // phone still missing
-    assert.equal((await call('POST', '/auth/verify', { channel: 'phone', code: r.body.dev_codes.phone }, t)).status, 200)
     me = (await call('GET', '/auth/me', undefined, t)).body
     assert.equal(me.org.status, 'pending_approval')
     assert.equal(me.org.name, 'Business 10')
   })
   test('codes are locked after five wrong tries', async () => {
     const r = await signup('11'); const t = r.body.token
-    for (let i = 0; i < 5; i++) await call('POST', '/auth/verify', { channel: 'phone', code: '111111' }, t)
-    const ok = await call('POST', '/auth/verify', { channel: 'phone', code: r.body.dev_codes.phone }, t)
+    for (let i = 0; i < 5; i++) await call('POST', '/auth/verify', { channel: 'email', code: '111111' }, t)
+    const ok = await call('POST', '/auth/verify', { channel: 'email', code: r.body.dev_codes.email }, t)
     assert.equal(ok.status, 400)
   })
   test('messages are queued as not_sent and never claim to have been delivered', async () => {

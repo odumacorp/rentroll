@@ -2,6 +2,8 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import { checkPassword, randomHex, sha256 } from './crypto'
 import { audit, clientIp, fail, limited, now, queueMessage, type C } from './lib'
+import { addDays, kes, loadPlans, priceFor, recommend, type Period } from './billing'
+import { applyConfirmedPayment, createInvoice, getPaymentDetails, getSetting, paymentRequestText } from './subscription'
 import { newTotpSecret, seal, totpUri, totpValid, unseal } from './totp'
 import type { Env } from './env'
 
@@ -88,17 +90,15 @@ admin.get('/overview', need(...ALL), async (c) => {
   const week = await c.env.CONTROL.prepare("SELECT COUNT(*) n FROM orgs WHERE created_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-7 days')").first<any>()
   const failed = await c.env.CONTROL.prepare("SELECT COUNT(*) n FROM outbox WHERE status = 'failed'").first<any>()
   const unsent = await c.env.CONTROL.prepare("SELECT COUNT(*) n FROM outbox WHERE status = 'not_sent'").first<any>()
-  return c.json({ counts, pending_approvals: counts.pending_approval ?? 0, signups_7d: week.n, messages_failed: failed.n, messages_not_sent: unsent.n })
+  const pend = await c.env.CONTROL.prepare("SELECT COUNT(*) n FROM applications WHERE status IN ('submitted','info_requested')").first<any>()
+  const toConfirm = await c.env.CONTROL.prepare("SELECT COUNT(*) n FROM invoice_payments WHERE status = 'submitted'").first<any>()
+  return c.json({ counts, pending_approvals: pend.n, payments_to_confirm: toConfirm.n, signups_7d: week.n, messages_failed: failed.n, messages_not_sent: unsent.n })
 })
 
 const orgRow = `o.id, o.name, o.slug, o.status, o.status_reason, o.county, o.approx_units, o.created_at, o.approved_at, o.trial_ends_at, o.info_requested,
   u.id owner_id, u.name owner_name, u.email owner_email, u.phone owner_phone, (u.email_verified_at IS NOT NULL) email_verified, (u.phone_verified_at IS NOT NULL) phone_verified`
 const ownerJoin = `FROM orgs o LEFT JOIN memberships m ON m.org_id = o.id AND m.role = 'owner' LEFT JOIN users u ON u.id = m.user_id`
 
-admin.get('/approvals', need(...ALL), async (c) => {
-  const rows = (await c.env.CONTROL.prepare(`SELECT ${orgRow} ${ownerJoin} WHERE o.status = 'pending_approval' ORDER BY o.created_at`).all()).results
-  return c.json({ count: rows.length, items: rows })
-})
 admin.get('/orgs', need(...ALL), async (c) => {
   const q = `%${(c.req.query('q') ?? '').trim().toLowerCase()}%`
   const status = c.req.query('status')
@@ -131,26 +131,24 @@ async function transition(c: any, org: any, to: string, opts: { reason?: string;
   return c.json({ ok: true, status: to })
 }
 
-admin.post('/orgs/:id/approve', need('super_admin'), async (c) => {
-  const o = await loadOrg(c); if (!o) return fail(c, 404, 'Not found')
-  const days = Number((await c.env.CONTROL.prepare("SELECT value FROM settings WHERE key = 'trial_days'").first<any>())?.value ?? 14)
-  const a: Admin = c.get('admin')
-  return transition(c, o, 'trial', { from: ['pending_approval'], action: 'org.approved', set: { approved_at: now(), approved_by: a.id, trial_ends_at: new Date(Date.now() + days * 864e5).toISOString(), info_requested: null },
-    notify: `Good news: your RentRoll account for ${o.name} is approved. Your ${days}-day free trial of Growth has started.` })
-})
 admin.post('/orgs/:id/reject', need('super_admin'), async (c) => {
   const b = reasonSchema.safeParse(await c.req.json().catch(() => ({}))); if (!b.success) return fail(c, 400, b.error.issues[0].message)
   const o = await loadOrg(c); if (!o) return fail(c, 404, 'Not found')
-  return transition(c, o, 'rejected', { from: ['pending_approval'], reason: b.data.reason, action: 'org.rejected', notify: `We could not approve your RentRoll account for ${o.name}. Reason: ${b.data.reason}` })
+  const r = await transition(c, o, 'rejected', { from: ['pending_approval'], reason: b.data.reason, action: 'org.rejected', notify: `We could not approve your RentRoll account for ${o.name}. Reason: ${b.data.reason}` })
+  if (r.status === 200) await c.env.CONTROL.prepare("UPDATE applications SET status = 'rejected', updated_at = ? WHERE org_id = ?").bind(now(), o.id).run()
+  return r
 })
 admin.post('/orgs/:id/request-info', need('super_admin', 'support'), async (c) => {
   const b = z.object({ message: z.string().trim().min(5).max(500) }).safeParse(await c.req.json().catch(() => ({}))); if (!b.success) return fail(c, 400, 'Write what you need from the landlord (at least 5 characters)')
   const o = await loadOrg(c); if (!o) return fail(c, 404, 'Not found')
   if (o.status !== 'pending_approval') return fail(c, 409, 'Only accounts waiting for approval can be asked for more information.')
   const a: Admin = c.get('admin')
-  await c.env.CONTROL.prepare('UPDATE orgs SET info_requested = ? WHERE id = ?').bind(b.data.message, o.id).run()
+  await c.env.CONTROL.batch([
+    c.env.CONTROL.prepare('UPDATE orgs SET info_requested = ? WHERE id = ?').bind(b.data.message, o.id),
+    c.env.CONTROL.prepare("UPDATE applications SET status = 'info_requested', info_requested = ?, updated_at = ? WHERE org_id = ? AND status IN ('submitted','info_requested')").bind(b.data.message, now(), o.id),
+  ])
   await audit(c.env, { actor: a.id, role: a.role, org: o.id, action: 'org.info_requested', detail: { message: b.data.message } })
-  if (o.owner_email) await queueMessage(c.env, 'email', o.owner_email, 'org.info_requested', `RentRoll needs a little more information about ${o.name}: ${b.data.message}`)
+  if (o.owner_email) await queueMessage(c.env, 'email', o.owner_email, 'org.info_requested', `RentRoll needs a little more information about ${o.name}: ${b.data.message}. Open the app and answer under Application.`)
   return c.json({ ok: true })
 })
 admin.post('/orgs/:id/suspend', need('super_admin'), async (c) => {
@@ -187,4 +185,247 @@ admin.get('/audit', need('super_admin'), async (c) => {
   const org = c.req.query('org')
   const rows = (await c.env.CONTROL.prepare(`SELECT id, at, actor_user_id, actor_role, org_id, action, detail FROM audit_log${org ? ' WHERE org_id = ?' : ''} ORDER BY id DESC LIMIT 200`).bind(...(org ? [org] : [])).all()).results
   return c.json({ items: rows })
+})
+
+
+// ---------- applications ----------
+const APP_COLS = `a.id, a.ref, a.status, a.total_units, a.submitted_at, a.updated_at, a.info_requested, a.applicant_reply, a.details, a.needs, a.org_id,
+  o.name org_name, o.status org_status, o.county, u.name owner_name, u.email owner_email, u.phone owner_phone, (u.phone_verified_at IS NOT NULL) phone_confirmed, (u.email_verified_at IS NOT NULL) email_verified`
+const APP_FROM = `FROM applications a JOIN orgs o ON o.id = a.org_id JOIN users u ON u.id = a.user_id`
+
+async function appView(env: Env, r: any) {
+  const needs = JSON.parse(r.needs || '{}'), details = JSON.parse(r.details || '{}')
+  const plans = await loadPlans(env)
+  const period = (needs.period ?? 'monthly') as Period
+  const rec = r.total_units > 0 ? recommend(plans, r.total_units, period) : null
+  return { ...r, details, needs, waited_days: r.submitted_at ? Math.floor((Date.now() - Date.parse(r.submitted_at)) / 864e5) : null, recommendation: rec ? { plan_id: rec.plan.id, plan: rec.plan.name, amount: rec.amount, period } : null }
+}
+admin.get('/applications', need(...ALL), async (c) => {
+  const all = c.req.query('all') === '1'
+  const rows = (await c.env.CONTROL.prepare(`SELECT ${APP_COLS} ${APP_FROM} WHERE ${all ? "a.status != 'draft'" : "a.status IN ('submitted','info_requested')"} ORDER BY a.submitted_at`).all<any>()).results
+  return c.json({ count: rows.length, items: await Promise.all(rows.map((r) => appView(c.env, r))) })
+})
+admin.get('/applications/:id', need(...ALL), async (c) => {
+  const r = await c.env.CONTROL.prepare(`SELECT ${APP_COLS} ${APP_FROM} WHERE a.id = ?`).bind(c.req.param('id')).first<any>()
+  if (!r) return fail(c, 404, 'Not found')
+  const history = (await c.env.CONTROL.prepare('SELECT at, action, actor_role, detail FROM audit_log WHERE org_id = ? ORDER BY id DESC LIMIT 50').bind(r.org_id).all()).results
+  return c.json({ application: await appView(c.env, r), history })
+})
+
+const decision = z.object({
+  mode: z.enum(['request_payment', 'trial', 'free']),
+  plan: z.string().optional(), units: z.number().int().min(0).max(100000).optional(), period: z.enum(['monthly', 'yearly']).optional(),
+  override: z.object({ amount: z.number().int().min(0), reason: z.string().trim().min(5).max(300) }).optional(),
+})
+/** Works out what approving would do. Used by the preview and by the real approval, so they can never disagree. */
+async function plan(c: C & { env: Env }, id: string, body: unknown) {
+  const b = decision.safeParse(body); if (!b.success) return { error: b.error.issues[0].message, status: 400 }
+  const r = await c.env.CONTROL.prepare(`SELECT ${APP_COLS} ${APP_FROM} WHERE a.id = ?`).bind(id).first<any>()
+  if (!r) return { error: 'Not found', status: 404 }
+  if (!['submitted', 'info_requested'].includes(r.status)) return { error: `This application is ${r.status}.`, status: 409 }
+  if (r.org_status !== 'pending_approval') return { error: `The account is ${r.org_status.replace('_', ' ')}.`, status: 409 }
+  const needs = JSON.parse(r.needs || '{}')
+  const d = b.data
+  const units = d.units ?? r.total_units
+  const period = (d.period ?? needs.period ?? 'monthly') as Period
+  const plans = await loadPlans(c.env)
+  const planId = d.mode === 'free' ? 'free' : d.mode === 'trial' ? 'growth' : (d.plan ?? needs.plan ?? recommend(plans, units, period)?.plan.id)
+  const p = plans.find((x) => x.id === planId)
+  if (!p) return { error: 'Choose a plan', status: 400 }
+  if (d.mode === 'free' && units > 3) return { error: 'The Free plan is for 3 units or fewer.', status: 400 }
+  if (d.override && p.kind === 'free') return { error: 'The Free plan has no price to change.', status: 400 }
+  const priced = d.override ? { amount: d.override.amount } : priceFor(p, units, period)
+  if ('error' in priced) return { error: priced.error, status: 400 }
+  return { r, d, units, period, plan: p, amount: d.mode === 'request_payment' ? priced.amount : 0, listAmount: priced.amount }
+}
+admin.post('/applications/:id/preview', need('super_admin'), async (c) => {
+  const x: any = await plan(c, c.req.param('id'), await c.req.json().catch(() => ({})))
+  if (x.error) return fail(c, x.status, x.error)
+  const det = await getPaymentDetails(c.env)
+  const fake = { number: 'INV-(assigned on approval)', amount_due: x.amount, due_date: addDays(Date.now(), Number((await getSetting(c.env, 'invoice_due_days')) || 7)) }
+  const message = x.d.mode === 'request_payment' ? paymentRequestText({ name: x.r.org_name }, fake, det)
+    : x.d.mode === 'trial' ? `Your RentRoll account for ${x.r.org_name} is approved. Your 14-day free trial of Growth starts now.`
+    : `Your RentRoll account for ${x.r.org_name} is approved on the Free plan.`
+  return c.json({ mode: x.d.mode, plan: x.plan.name, units: x.units, period: x.period, amount: x.amount, message, payment_details_set: !!(det.mpesa_number || det.till_or_paybill) })
+})
+admin.post('/applications/:id/approve', need('super_admin'), async (c) => {
+  const x: any = await plan(c, c.req.param('id'), await c.req.json().catch(() => ({})))
+  if (x.error) return fail(c, x.status, x.error)
+  const a: Admin = c.get('admin')
+  const owner = x.r.owner_email as string
+  let invoice: any = null, message = ''
+  if (x.d.mode === 'request_payment') {
+    const det = await getPaymentDetails(c.env)
+    if (!det.mpesa_number && !det.till_or_paybill) return fail(c, 409, 'Set the payment details (M-Pesa number or till) before requesting payment.')
+    invoice = await createInvoice(c.env, { orgId: x.r.org_id, planId: x.plan.id, units: x.units, period: x.period, kind: 'signup', by: a.id, override: x.d.override })
+    if (invoice.error) return fail(c, 400, invoice.error)
+    const inv = await c.env.CONTROL.prepare('SELECT number, amount_due, due_date FROM invoices WHERE id = ?').bind(invoice.id).first<any>()
+    message = paymentRequestText({ name: x.r.org_name }, inv, det)
+    await c.env.CONTROL.prepare("UPDATE orgs SET status = 'awaiting_payment', plan_id = ?, billing_period = ?, info_requested = NULL, status_reason = NULL WHERE id = ?").bind(x.plan.id, x.period, x.r.org_id).run()
+  } else if (x.d.mode === 'trial') {
+    if (x.plan.unit_limit !== null && x.units > x.plan.unit_limit) return fail(c, 400, `Growth allows up to ${x.plan.unit_limit} units. This application has ${x.units}.`)
+    const days = Number((await getSetting(c.env, 'trial_days')) || 14)
+    await c.env.CONTROL.prepare("UPDATE orgs SET status = 'trial', plan_id = 'growth', approved_at = ?, approved_by = ?, trial_ends_at = ?, info_requested = NULL WHERE id = ?").bind(now(), a.id, addDays(Date.now(), days), x.r.org_id).run()
+    message = `Good news: your RentRoll account for ${x.r.org_name} is approved. Your ${days}-day free trial of Growth has started.`
+  } else {
+    await c.env.CONTROL.prepare("UPDATE orgs SET status = 'active', plan_id = 'free', billing_period = 'monthly', approved_at = ?, approved_by = ?, info_requested = NULL WHERE id = ?").bind(now(), a.id, x.r.org_id).run()
+    message = `Good news: your RentRoll account for ${x.r.org_name} is approved on the Free plan.`
+  }
+  await c.env.CONTROL.prepare("UPDATE applications SET status = 'approved', updated_at = ? WHERE id = ?").bind(now(), x.r.id).run()
+  await audit(c.env, { actor: a.id, role: a.role, org: x.r.org_id, action: 'application.approved', detail: { ref: x.r.ref, mode: x.d.mode, plan: x.plan.id, units: x.units, period: x.period, amount: x.amount, list_amount: x.listAmount, override: x.d.override, before: 'pending_approval', after: x.d.mode === 'request_payment' ? 'awaiting_payment' : x.d.mode === 'trial' ? 'trial' : 'active' } })
+  await queueMessage(c.env, 'email', owner, 'application.approved', message)
+  return c.json({ ok: true, status: x.d.mode === 'request_payment' ? 'awaiting_payment' : x.d.mode === 'trial' ? 'trial' : 'active', invoice: invoice && { number: (await c.env.CONTROL.prepare('SELECT number FROM invoices WHERE id = ?').bind(invoice.id).first<any>()).number, amount_due: invoice.amount_due }, whatsapp_text: message })
+})
+admin.post('/orgs/:id/confirm-phone', need('super_admin', 'support'), async (c) => {
+  const o = await loadOrg(c); if (!o) return fail(c, 404, 'Not found')
+  await c.env.CONTROL.prepare('UPDATE users SET phone_verified_at = ? WHERE id = ?').bind(now(), o.owner_id).run()
+  const a: Admin = c.get('admin')
+  await audit(c.env, { actor: a.id, role: a.role, org: o.id, action: 'user.phone_confirmed', detail: { phone: o.owner_phone } })
+  return c.json({ ok: true })
+})
+
+// ---------- payments to confirm ----------
+admin.get('/payments', need('super_admin', 'finance'), async (c) => {
+  const status = c.req.query('status') ?? 'submitted'
+  const rows = (await c.env.CONTROL.prepare(`SELECT p.id, p.mpesa_code, p.amount_claimed, p.payer_phone, p.paid_on, p.status, p.amount_confirmed, p.reject_reason, p.submitted_at, p.reviewed_at,
+      i.number invoice_number, i.amount_due, i.paid_amount, i.created_at invoice_created, o.id org_id, o.name org_name, u.phone owner_phone
+      FROM invoice_payments p JOIN invoices i ON i.id = p.invoice_id JOIN orgs o ON o.id = p.org_id
+      LEFT JOIN memberships m ON m.org_id = o.id AND m.role = 'owner' LEFT JOIN users u ON u.id = m.user_id
+      WHERE p.status = ? ORDER BY p.submitted_at`).bind(status).all<any>()).results
+  const items = await Promise.all(rows.map(async (r) => {
+    const warnings: string[] = []
+    const balance = r.amount_due - r.paid_amount
+    if (r.amount_claimed !== balance) warnings.push(r.amount_claimed < balance ? `Claims ${kes(r.amount_claimed)}, ${kes(balance - r.amount_claimed)} less than the ${kes(balance)} due` : `Claims ${kes(r.amount_claimed)}, ${kes(r.amount_claimed - balance)} more than the ${kes(balance)} due (the extra would be kept as credit)`)
+    if (r.owner_phone && r.payer_phone !== r.owner_phone) warnings.push('Payer phone differs from the account owner phone')
+    if (r.paid_on < r.invoice_created.slice(0, 10)) warnings.push('Paid before the invoice was issued')
+    const earlier = await c.env.CONTROL.prepare("SELECT COUNT(*) n FROM invoice_payments WHERE mpesa_code = ? AND id != ?").bind(r.mpesa_code, r.id).first<any>()
+    if (earlier.n) warnings.push('This code was submitted before (and rejected)')
+    return { ...r, balance, warnings }
+  }))
+  return c.json({ items })
+})
+admin.post('/payments/:id/confirm', need('super_admin', 'finance'), async (c) => {
+  const b = z.object({ amount: z.number().int().min(1).optional(), note: z.string().trim().max(300).optional() }).safeParse(await c.req.json().catch(() => ({})))
+  if (!b.success) return fail(c, 400, 'Check the amount')
+  const a: Admin = c.get('admin')
+  const r = await applyConfirmedPayment(c.env, c.req.param('id') as string, a, b.data.amount, b.data.note)
+  return 'error' in r ? fail(c, (r as any).status as number, r.error as string) : c.json(r)
+})
+admin.post('/payments/:id/reject', need('super_admin', 'finance'), async (c) => {
+  const b = reasonSchema.safeParse(await c.req.json().catch(() => ({}))); if (!b.success) return fail(c, 400, b.error.issues[0].message)
+  const p = await c.env.CONTROL.prepare('SELECT p.*, i.number FROM invoice_payments p JOIN invoices i ON i.id = p.invoice_id WHERE p.id = ?').bind(c.req.param('id')).first<any>()
+  if (!p) return fail(c, 404, 'Not found')
+  const a: Admin = c.get('admin')
+  const r = await c.env.CONTROL.prepare("UPDATE invoice_payments SET status = 'rejected', reject_reason = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ? AND status = 'submitted'").bind(b.data.reason, a.id, now(), p.id).run()
+  if (!(r as any).meta?.changes) return fail(c, 409, 'This payment was already reviewed.')
+  await audit(c.env, { actor: a.id, role: a.role, org: p.org_id, action: 'payment.rejected', detail: { invoice: p.number, code: p.mpesa_code, reason: b.data.reason } })
+  const owner = await c.env.CONTROL.prepare("SELECT u.email FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.org_id = ? AND m.role = 'owner'").bind(p.org_id).first<any>()
+  if (owner) await queueMessage(c.env, 'email', owner.email, 'payment.rejected', `We could not confirm your payment (code ${p.mpesa_code}) for invoice ${p.number}. Reason: ${b.data.reason}. You can submit it again with the correct details.`)
+  return c.json({ ok: true })
+})
+/** For a payment the landlord did not submit (they paid and told you by phone): the code and a note are required. */
+admin.post('/invoices/:id/manual-payment', need('super_admin', 'finance'), async (c) => {
+  const b = z.object({ code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{8,12}$/, 'Enter the M-Pesa code'), amount: z.number().int().min(1), note: z.string().trim().min(5, 'A note is required'), phone: z.string().optional(), paid_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).safeParse(await c.req.json().catch(() => ({})))
+  if (!b.success) return fail(c, 400, b.error.issues[0].message)
+  const inv = await c.env.CONTROL.prepare('SELECT * FROM invoices WHERE id = ?').bind(c.req.param('id')).first<any>()
+  if (!inv) return fail(c, 404, 'Not found')
+  if (!['unpaid', 'part_paid'].includes(inv.status)) return fail(c, 409, 'This invoice is not waiting for payment.')
+  const id = crypto.randomUUID().replace(/-/g, '').slice(0, 24)
+  try { await c.env.CONTROL.prepare('INSERT INTO invoice_payments (id, invoice_id, org_id, mpesa_code, amount_claimed, payer_phone, paid_on) VALUES (?,?,?,?,?,?,?)').bind(id, inv.id, inv.org_id, b.data.code, b.data.amount, b.data.phone ?? 'admin-entered', b.data.paid_on ?? now().slice(0, 10)).run() }
+  catch { return fail(c, 409, 'That M-Pesa code has already been used.') }
+  const r = await applyConfirmedPayment(c.env, id, c.get('admin'), b.data.amount, `Entered by admin: ${b.data.note}`)
+  return 'error' in r ? fail(c, (r as any).status as number, r.error as string) : c.json(r)
+})
+admin.get('/invoices', need('super_admin', 'finance'), async (c) => {
+  const st = c.req.query('status')
+  const rows = (await c.env.CONTROL.prepare(`SELECT i.id, i.number, i.status, i.amount_due, i.paid_amount, i.due_date, i.kind, i.plan_id, i.units, i.period, o.name org_name FROM invoices i JOIN orgs o ON o.id = i.org_id${st ? ' WHERE i.status = ?' : ''} ORDER BY i.created_at DESC LIMIT 200`).bind(...(st ? [st] : [])).all()).results
+  return c.json({ items: rows })
+})
+/** Re-sends an invoice's payment details. Email is queued; WhatsApp returns the text for you to send. Two per account per day. */
+admin.post('/invoices/:id/send', need('super_admin', 'finance'), async (c) => {
+  const channel = ((await c.req.json().catch(() => ({}))) as any).channel ?? 'email'
+  if (!['email', 'whatsapp'].includes(channel)) return fail(c, 400, 'Choose email or whatsapp')
+  const inv = await c.env.CONTROL.prepare("SELECT i.*, o.name org_name FROM invoices i JOIN orgs o ON o.id = i.org_id WHERE i.id = ?").bind(c.req.param('id')).first<any>()
+  if (!inv) return fail(c, 404, 'Not found')
+  if (!['unpaid', 'part_paid'].includes(inv.status)) return fail(c, 409, 'Nothing is owed on this invoice.')
+  if (await limited(c.env, `sendinv:${inv.org_id}`, 2, 86400)) return fail(c, 429, 'Two requests per account per day. Try again tomorrow.')
+  const text = paymentRequestText({ name: inv.org_name }, { number: inv.number, amount_due: inv.amount_due - inv.paid_amount, due_date: inv.due_date }, await getPaymentDetails(c.env))
+  if (channel === 'email') {
+    const o = await c.env.CONTROL.prepare("SELECT u.email FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.org_id = ? AND m.role = 'owner'").bind(inv.org_id).first<any>()
+    await queueMessage(c.env, 'email', o.email, 'invoice.sent', text)
+  }
+  const a: Admin = c.get('admin')
+  await audit(c.env, { actor: a.id, role: a.role, org: inv.org_id, action: 'invoice.sent', detail: { invoice: inv.number, channel } })
+  return c.json({ ok: true, text })
+})
+
+// ---------- settings (payment details need a super admin who re-enters their two-step code) ----------
+async function recheckTotp(c: C & { env: Env; get(k: 'admin'): Admin }, code: unknown) {
+  const a: Admin = c.get('admin')
+  if (await limited(c.env, `recheck:${a.id}`, 5, 600)) return 'Too many attempts. Try again in a few minutes.'
+  const u = await c.env.CONTROL.prepare('SELECT totp_secret FROM users WHERE id = ?').bind(a.id).first<any>()
+  if (!u?.totp_secret || !(await totpValid(await unseal(u.totp_secret, key(c.env)), String(code ?? '')))) return 'Enter a current code from your authenticator app'
+  return null
+}
+admin.get('/settings', need('super_admin', 'finance'), async (c) => {
+  const g = async (k: string) => getSetting(c.env, k)
+  return c.json({ payment_details: await getPaymentDetails(c.env), notify_email: await g('notify_email'), trial_days: Number(await g('trial_days')), invoice_due_days: Number(await g('invoice_due_days')), prices_include_vat: (await g('prices_include_vat')) === 'true', renewal_timings: JSON.parse(await g('renewal_timings')) })
+})
+admin.put('/settings/payment-details', need('super_admin'), async (c) => {
+  const b = z.object({
+    details: z.object({ mpesa_number: z.string().trim().max(20), till_or_paybill: z.string().trim().max(20), registered_name: z.string().trim().max(80), instructions: z.string().trim().max(500) }),
+    totp: z.string(),
+  }).safeParse(await c.req.json().catch(() => ({})))
+  if (!b.success) return fail(c, 400, 'Check the details')
+  if (!b.data.details.mpesa_number && !b.data.details.till_or_paybill) return fail(c, 400, 'Enter an M-Pesa number or a till/paybill')
+  const bad = await recheckTotp(c, b.data.totp); if (bad) return fail(c, 400, bad)
+  const before = await getPaymentDetails(c.env)
+  await c.env.CONTROL.prepare("UPDATE settings SET value = ? WHERE key = 'payment_details'").bind(JSON.stringify(b.data.details)).run()
+  const a: Admin = c.get('admin')
+  await audit(c.env, { actor: a.id, role: a.role, action: 'settings.payment_details_changed', detail: { before, after: b.data.details } })
+  const to = await getSetting(c.env, 'notify_email')
+  const alert = `ALERT: the RentRoll payment details were changed by ${a.email}. New: ${b.data.details.mpesa_number} ${b.data.details.till_or_paybill} (${b.data.details.registered_name}). If this was not you, sign in and review the audit log now.`
+  if (to) await queueMessage(c.env, 'email', to, 'settings.payment_details_changed', alert)
+  else await c.env.CONTROL.prepare("INSERT INTO outbox (id, channel, recipient_masked, recipient, template, body, status, detail) VALUES (?, 'email', '(not set)', '', 'settings.payment_details_changed', ?, 'failed', 'No notification address is set')").bind(crypto.randomUUID().slice(0, 16), alert).run()
+  return c.json({ ok: true })
+})
+admin.put('/settings/notify-email', need('super_admin'), async (c) => {
+  const b = z.object({ email: z.string().email(), totp: z.string() }).safeParse(await c.req.json().catch(() => ({})))
+  if (!b.success) return fail(c, 400, 'Enter a valid email address')
+  const bad = await recheckTotp(c, b.data.totp); if (bad) return fail(c, 400, bad)
+  const before = await getSetting(c.env, 'notify_email')
+  await c.env.CONTROL.prepare("UPDATE settings SET value = ? WHERE key = 'notify_email'").bind(b.data.email.toLowerCase()).run()
+  const a: Admin = c.get('admin')
+  await audit(c.env, { actor: a.id, role: a.role, action: 'settings.notify_email_changed', detail: { before, after: b.data.email.toLowerCase() } })
+  if (before) await queueMessage(c.env, 'email', before, 'settings.notify_email_changed', `The RentRoll notification address was changed to ${b.data.email} by ${a.email}.`)
+  return c.json({ ok: true })
+})
+admin.put('/settings/general', need('super_admin'), async (c) => {
+  const b = z.object({
+    trial_days: z.number().int().min(1).max(90).optional(), invoice_due_days: z.number().int().min(1).max(60).optional(), prices_include_vat: z.boolean().optional(),
+    renewal_timings: z.object({ invoice_days_before: z.number().int().min(0).max(60), reminders_before: z.array(z.number().int().min(0).max(60)).max(10), reminders_after: z.array(z.number().int().min(1).max(60)).max(10), read_only_after_days: z.number().int().min(1).max(60) }).optional(),
+  }).safeParse(await c.req.json().catch(() => ({})))
+  if (!b.success) return fail(c, 400, 'Check the values')
+  const a: Admin = c.get('admin')
+  for (const [k, v] of Object.entries(b.data)) {
+    const before = await getSetting(c.env, k)
+    await c.env.CONTROL.prepare('UPDATE settings SET value = ? WHERE key = ?').bind(typeof v === 'object' ? JSON.stringify(v) : String(v), k).run()
+    await audit(c.env, { actor: a.id, role: a.role, action: 'settings.changed', detail: { key: k, before, after: v } })
+  }
+  return c.json({ ok: true })
+})
+admin.get('/plans', need(...ALL), async (c) => c.json({ items: (await c.env.CONTROL.prepare('SELECT * FROM plans ORDER BY sort').all()).results }))
+admin.put('/plans/:id', need('super_admin'), async (c) => {
+  const b = z.object({ monthly_price: z.number().int().min(0).nullable().optional(), yearly_price: z.number().int().min(0).nullable().optional(), per_unit_price: z.number().int().min(0).nullable().optional(), min_monthly: z.number().int().min(0).nullable().optional(), unit_limit: z.number().int().min(1).nullable().optional(), sms_included: z.number().int().min(0).optional(), active: z.boolean().optional(), reason: z.string().trim().min(5) }).safeParse(await c.req.json().catch(() => ({})))
+  if (!b.success) return fail(c, 400, 'Check the values and give a reason')
+  const before = await c.env.CONTROL.prepare('SELECT * FROM plans WHERE id = ?').bind(c.req.param('id')).first<any>()
+  if (!before) return fail(c, 404, 'Not found')
+  const { reason, ...fields } = b.data
+  const cols = Object.keys(fields)
+  if (!cols.length) return fail(c, 400, 'Nothing to change')
+  // only the typed column names above reach the statement; values are bound. Existing invoices keep their price.
+  await c.env.CONTROL.prepare(`UPDATE plans SET ${cols.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).bind(...cols.map((k) => ((fields as any)[k] === true ? 1 : (fields as any)[k] === false ? 0 : (fields as any)[k])), before.id).run()
+  const a: Admin = c.get('admin')
+  await audit(c.env, { actor: a.id, role: a.role, action: 'plan.changed', detail: { plan: before.id, reason, before: Object.fromEntries(cols.map((k) => [k, before[k]])), after: fields } })
+  return c.json({ ok: true })
 })

@@ -21,6 +21,11 @@ export function initOrgStorage(storage: DurableObjectStorage) { currentOrg.run(s
 async function handle(request: Request): Promise<Response> {
   const url = new URL(request.url)
   const h = request.headers
+  // Worker-only question: how many units does this organisation have? (billing and plan limits). Clients never send this header.
+  if (url.pathname === '/__internal/stats' && h.get('x-rr-internal') === '1') {
+    const n = db.prepare('SELECT COUNT(*) n FROM units WHERE removed_at IS NULL').get() as any
+    return Response.json({ units: n.n })
+  }
   // The Worker has already verified the session. These headers are set by it and stripped from client input.
   const owner = { name: h.get('x-rr-user-name') ?? 'Owner', email: h.get('x-rr-user-email') ?? '', business: h.get('x-rr-org-name') ?? 'My property' }
   let landlord = db.prepare('SELECT id FROM landlords ORDER BY id LIMIT 1').get() as any
