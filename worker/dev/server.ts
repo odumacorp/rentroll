@@ -19,5 +19,9 @@ if (email && pw) {
     console.log(`Dev admin created: ${email}`)
   }
 }
+if (process.env.DEV_SEED === '1') {
+  const { seedDemo } = await import('./seed')
+  console.log((await seedDemo(env)) ? 'Sample landlords created (made-up data, local only). Sign in as sample1@example.test / sample-password-1' : 'Sample data is already there.')
+}
 const port = Number(process.env.PORT ?? 4001)
 serve({ fetch: (req) => app.fetch(req, env), port }, () => console.log(`RentRoll Worker (local, Node) on http://localhost:${port}  data: ${dir}`))

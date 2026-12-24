@@ -13,7 +13,7 @@
     "build": "npm run build -w client",
     "start": "npm run build && npm run start -w server",
     "typecheck": "npm run typecheck -w server && npm run typecheck -w client",
-    "dev:live": "concurrently -n api,web -c blue,green \"DEV_ADMIN_EMAIL=${DEV_ADMIN_EMAIL:-dev@oduma.test} DEV_ADMIN_PASSWORD=${DEV_ADMIN_PASSWORD:-dev-admin-passphrase} npm run dev -w worker\" \"VITE_LIVE=1 API_PROXY=http://localhost:4001 npm run dev -w client\"",
+    "dev:live": "concurrently -n api,web -c blue,green \"DEV_SEED=${DEV_SEED:-1} DEV_ADMIN_EMAIL=${DEV_ADMIN_EMAIL:-dev@oduma.test} DEV_ADMIN_PASSWORD=${DEV_ADMIN_PASSWORD:-dev-admin-passphrase} npm run dev -w worker\" \"VITE_LIVE=1 API_PROXY=http://localhost:4001 npm run dev -w client\"",
     "test:worker": "npm test -w worker"
   },
   "devDependencies": {
