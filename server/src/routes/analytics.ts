@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import { Router } from 'express'
 import { z } from 'zod'
 import { db } from '../db.js'
-import { requireAdmin } from '../auth.js'
+import { isAdminEmail, requireAdmin } from '../auth.js'
 import { HttpError, wrap } from '../http.js'
 
 // ---------- public: event collection ----------
@@ -104,6 +104,30 @@ adminRouter.get('/admin/overview', ...A, wrap((req, res) => {
     devices: group(`SELECT device name, COUNT(DISTINCT visitor) n FROM events WHERE ts >= ? GROUP BY device ORDER BY n DESC`),
     browsers: group(`SELECT COALESCE(browser,'other') AS name, COUNT(DISTINCT visitor) n FROM events WHERE ts >= ? GROUP BY COALESCE(browser,'other') ORDER BY n DESC LIMIT 6`),
   })
+}))
+
+// Landlords and their properties, as counts. Tenant names, phones and amounts per person are not shown.
+adminRouter.get('/admin/landlords', ...A, wrap((req, res) => {
+  const q = `%${String(req.query.q ?? '').trim().toLowerCase()}%`
+  const rows = db.prepare(`SELECT l.id, l.name, l.email, l.phone, l.created_at,
+      (SELECT COUNT(*) FROM buildings b WHERE b.landlord_id = l.id) properties,
+      (SELECT COUNT(*) FROM units u JOIN buildings b ON b.id = u.building_id WHERE b.landlord_id = l.id AND u.removed_at IS NULL) units,
+      (SELECT COUNT(*) FROM leases le JOIN units u ON u.id = le.unit_id JOIN buildings b ON b.id = u.building_id WHERE b.landlord_id = l.id AND le.active = 1) occupied,
+      (SELECT COUNT(*) FROM tenants t WHERE t.landlord_id = l.id) tenants,
+      (SELECT MAX(p.created_at) FROM payments p JOIN units u ON u.id = p.unit_id JOIN buildings b ON b.id = u.building_id WHERE b.landlord_id = l.id) last_payment
+    FROM landlords l WHERE (lower(l.name) LIKE ? OR lower(l.email) LIKE ? OR lower(COALESCE(l.phone,'')) LIKE ?) ORDER BY l.created_at DESC LIMIT 300`).all(q, q, q) as any[]
+  res.json({ items: rows.filter((r) => !isAdminEmail(r.email)) })
+}))
+adminRouter.get('/admin/landlords/:id', ...A, wrap((req, res) => {
+  const l = db.prepare('SELECT id, name, email, phone, created_at FROM landlords WHERE id = ?').get(Number(req.params.id)) as any
+  if (!l || isAdminEmail(l.email)) return res.status(404).json({ error: 'Not found' })
+  const properties = db.prepare(`SELECT b.id, b.name, b.location,
+      (SELECT COUNT(*) FROM units u WHERE u.building_id = b.id AND u.removed_at IS NULL) units,
+      (SELECT COUNT(*) FROM units u JOIN leases le ON le.unit_id = u.id AND le.active = 1 WHERE u.building_id = b.id AND u.removed_at IS NULL) occupied,
+      (SELECT COUNT(*) FROM bills bl JOIN units u ON u.id = bl.unit_id WHERE u.building_id = b.id) bills,
+      (SELECT COUNT(*) FROM payments p JOIN units u ON u.id = p.unit_id WHERE u.building_id = b.id) payments
+    FROM buildings b WHERE b.landlord_id = ? ORDER BY b.id`).all(l.id)
+  res.json({ landlord: l, properties })
 }))
 
 adminRouter.get('/admin/errors', ...A, wrap((req, res) => {

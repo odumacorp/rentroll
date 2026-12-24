@@ -12,7 +12,7 @@ interface Overview {
   pages: { name: string; views: number; visitors: number }[]; clicks: { name: string; n: number; visitors: number }[]; actions: { name: string; n: number }[]
   sources: { name: string; visitors: number; signups: number }[]; devices: { name: string; n: number }[]; browsers: { name: string; n: number }[]
 }
-type Sub = 'overview' | 'campaigns' | 'errors' | 'activity'
+type Sub = 'overview' | 'landlords' | 'campaigns' | 'errors' | 'activity'
 interface Focus { type?: string; text?: string }
 type Go = (sub: Sub, focus?: Focus) => void
 const RANGES: [number, string][] = [[1, '24h'], [7, '7 days'], [30, '30 days'], [90, '90 days']]
@@ -229,6 +229,41 @@ function ActivityTab({ focus, clear }: { focus: Focus; clear: () => void }) {
   )
 }
 
+interface LRow { id: number; name: string; email: string; phone: string | null; created_at: string; properties: number; units: number; occupied: number; tenants: number; last_payment: string | null }
+function LandlordsTab() {
+  const [text, setText] = useState('')
+  const [open, setOpen] = useState<number | null>(null)
+  const q = useQuery({ queryKey: ['admin', 'landlords', text], queryFn: () => api<{ items: LRow[] }>(`/admin/landlords?q=${encodeURIComponent(text)}`) })
+  const d = useQuery({ queryKey: ['admin', 'landlord', open], enabled: open !== null, queryFn: () => api<{ landlord: LRow; properties: { id: number; name: string; location: string | null; units: number; occupied: number; bills: number; payments: number }[] }>(`/admin/landlords/${open}`) })
+  return (
+    <section className="card">
+      <div className="card-title"><h3>Landlords and their properties</h3><span className="muted small">{q.data?.items.length ?? 0} landlords</span></div>
+      <input type="search" className="search" style={{ width: '100%', marginBottom: 10 }} placeholder="Search name, email or phone…" aria-label="Search landlords" value={text} onChange={(e) => setText(e.target.value)} />
+      {q.isLoading ? <Spinner /> : !q.data?.items.length ? <p className="muted">No landlords yet.</p> : (
+        <div className="table-wrap"><table className="table a-table"><thead><tr><th>Landlord</th><th>Properties</th><th>Units</th><th>Occupied</th><th>Tenants</th><th>Joined</th></tr></thead>
+          <tbody>{q.data.items.map((l) => (
+            <tr key={l.id} className="clickable" onClick={() => setOpen(open === l.id ? null : l.id)} style={{ cursor: 'pointer' }}>
+              <td><b>{l.name}</b><div className="muted small">{l.email}{l.phone ? ` · ${l.phone}` : ''}</div></td>
+              <td>{l.properties}</td><td>{l.units}</td><td>{l.occupied}</td><td>{l.tenants}</td><td className="muted small">{l.created_at.slice(0, 10)}</td>
+            </tr>))}</tbody></table></div>
+      )}
+      {open !== null && (
+        <div className="card tight" style={{ marginTop: 12 }}>
+          {!d.data ? <Spinner /> : (
+            <>
+              <h4>{d.data.landlord.name}: properties</h4>
+              <table className="table"><thead><tr><th>Property</th><th>Units</th><th>Occupied</th><th>Bills</th><th>Payments</th></tr></thead>
+                <tbody>{d.data.properties.map((p) => <tr key={p.id}><td>{p.name}<div className="muted small">{p.location}</div></td><td>{p.units}</td><td>{p.occupied}</td><td>{p.bills}</td><td>{p.payments}</td></tr>)}</tbody></table>
+              <p className="muted small">Counts only. Tenant names, phone numbers and amounts are not shown here. Billing landlords, their logs and support access are in the live admin console.</p>
+              <button className="btn" onClick={() => setOpen(null)}>Close</button>
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+
 export function AdminPage() {
   const [sub, setSub] = useState<Sub>('overview')
   const [days, setDays] = useState(7)
@@ -244,8 +279,9 @@ export function AdminPage() {
           <div className="seg" role="group" aria-label="Date range">{RANGES.map(([d, l]) => <button key={d} className={days === d ? 'on' : ''} onClick={() => setDays(d)}>{l}</button>)}</div>
           <button className="btn" onClick={() => qc.invalidateQueries({ queryKey: ['admin'] })}>Refresh</button></div>
       </div>
-      <nav className="a-tabs" aria-label="Admin sections">{([['overview', 'Overview'], ['campaigns', 'Campaign links'], ['errors', `Bugs${live.data?.cur.errors ? ` (${live.data.cur.errors})` : ''}`], ['activity', 'Live activity']] as [Sub, string][]).map(([k, l]) => <button key={k} className={sub === k ? 'on' : ''} onClick={() => go(k)}>{l}</button>)}</nav>
+      <nav className="a-tabs" aria-label="Admin sections">{([['overview', 'Overview'], ['landlords', 'Landlords & properties'], ['campaigns', 'Campaign links'], ['errors', `Bugs${live.data?.cur.errors ? ` (${live.data.cur.errors})` : ''}`], ['activity', 'Live activity']] as [Sub, string][]).map(([k, l]) => <button key={k} className={sub === k ? 'on' : ''} onClick={() => go(k)}>{l}</button>)}</nav>
       {sub === 'overview' && <OverviewTab days={days} go={go} />}
+      {sub === 'landlords' && <LandlordsTab />}
       {sub === 'campaigns' && <CampaignsTab />}
       {sub === 'errors' && <ErrorsTab days={days} />}
       {sub === 'activity' && <ActivityTab key={JSON.stringify(focus)} focus={focus} clear={() => setFocus({})} />}

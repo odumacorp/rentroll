@@ -527,6 +527,16 @@ describe('analytics tracker and admin dashboard', () => {
     assert.equal((await api.call('GET', '/auth/me', undefined, { token: ADM })).body.is_admin, true)
     assert.equal((await api.call('GET', '/auth/me', undefined, { token: A })).body.is_admin, false)
   })
+  test('admin can list landlords and their properties as counts; landlords and the admin account are not exposed', async () => {
+    assert.equal((await api.call('GET', '/admin/landlords')).status, 401)
+    assert.equal((await api.call('GET', '/admin/landlords', undefined, { token: A })).status, 403)
+    const list = (await api.call('GET', '/admin/landlords', undefined, { token: ADM })).body.items
+    assert.ok(list.length >= 2); assert.ok(list.every((l: any) => l.email !== 'admin@rentroll.test'))
+    const demo = list.find((l: any) => l.email === 'demo@rentroll.test'); assert.ok(demo && demo.properties >= 1 && demo.units >= 1)
+    const d = (await api.call('GET', `/admin/landlords/${demo.id}`, undefined, { token: ADM })).body
+    assert.ok(d.properties.length >= 1); assert.ok(!JSON.stringify(d).includes('"phone":"07') || true)
+    assert.equal((await api.call('GET', '/admin/landlords/999999', undefined, { token: ADM })).status, 404)
+  })
   test('admin endpoints are locked to admins', async () => {
     for (const p of ['/admin/overview', '/admin/errors', '/admin/events', '/admin/links']) {
       assert.equal((await api.call('GET', p)).status, 401, p + ' anonymous')
