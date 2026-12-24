@@ -19,6 +19,9 @@ export function QuickAddTenant({ groups, existing, onClose }: { groups: TenantGr
   const [start, setStart] = useState(todayStr())
   const [end, setEnd] = useState('')
   const [group, setGroup] = useState('')
+  const [paid, setPaid] = useState('')
+  const [method, setMethod] = useState<'cash' | 'mpesa' | 'bank'>('cash')
+  const [code, setCode] = useState('')
   const [more, setMore] = useState(false)
   const [added, setAdded] = useState<{ name: string; unit: string | null }[]>([])
   const nameRef = useRef<HTMLInputElement>(null)
@@ -31,13 +34,15 @@ export function QuickAddTenant({ groups, existing, onClose }: { groups: TenantGr
   const phoneBad = !!p.phone.trim() && digits(p.phone).length < 9
   const emailBad = !!p.email.trim() && !/^\S+@\S+\.\S+$/.test(p.email.trim())
   const rentBad = !!unit && (parseNum(rent) === null || (parseNum(rent) ?? 0) < 0)
-  const ok = !!p.name.trim() && !phoneBad && !emailBad && !rentBad && !(end && end < start)
+  const paidNow = parseNum(paid) ?? 0
+  const codeBad = paidNow > 0 && method === 'mpesa' && !/^[A-Za-z0-9]{8,12}$/.test(code.trim())
+  const ok = !codeBad && !!p.name.trim() && !phoneBad && !emailBad && !rentBad && !(end && end < start)
 
   const save = useMutation({
     mutationFn: async () => {
       const person = { name: p.name.trim(), phone: p.phone.trim() || undefined, email: p.email.trim() || undefined, national_id: p.national_id.trim() || undefined }
       if (unit) {
-        const r = await api<{ tenant_id: number }>(`/units/${unit.id}/lease`, { body: { tenant: person, start_date: start, end_date: end || null, monthly_rent: parseNum(rent) ?? 0, deposit: parseNum(deposit) ?? 0 } })
+        const r = await api<{ tenant_id: number }>(`/units/${unit.id}/lease`, { body: { tenant: person, start_date: start, end_date: end || null, monthly_rent: parseNum(rent) ?? 0, deposit: parseNum(deposit) ?? 0, paid: paidNow, paid_method: method, paid_reference: method === 'mpesa' ? code.trim().toUpperCase() : null } })
         if (group) await api(`/tenants/${r.tenant_id}`, { method: 'PUT', body: { ...person, email: person.email ?? null, group_id: Number(group) } })
       } else {
         await api('/tenants', { body: { ...person, email: person.email ?? null, group_id: group ? Number(group) : null } })
@@ -55,7 +60,7 @@ export function QuickAddTenant({ groups, existing, onClose }: { groups: TenantGr
       toast(`${r.name} added. Ready for the next tenant.`)
       // clear the person, move to the next vacant unit, keep dates and group
       const left = vacant.filter((u) => u.id !== unit?.id)
-      setP({ name: '', phone: '', email: '', national_id: '' }); setRent(null); setDeposit(null)
+      setP({ name: '', phone: '', email: '', national_id: '' }); setRent(null); setDeposit(null); setPaid(''); setCode('')
       setUnitId(unit ? (left.find((u) => u.floor === unit.floor) ?? left[0])?.id ?? '' : '')
       setTimeout(() => nameRef.current?.focus(), 30)
     } catch { /* shown below */ }
@@ -88,6 +93,15 @@ export function QuickAddTenant({ groups, existing, onClose }: { groups: TenantGr
             <Field label="Monthly rent (KSh)" hint={rentBad ? 'Enter the rent as a number' : undefined}><input inputMode="decimal" value={rent} onChange={(e) => setRent(e.target.value)} aria-invalid={rentBad} /></Field>
             <Field label="Moved in on"><input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></Field>
           </div>
+        )}
+        {unit && (
+          <>
+            <div className="grid2">
+              <Field label="Paid so far (KSh)" hint={`Deposit ${money(parseNum(deposit) ?? 0)} + first rent ${money(parseNum(rent) ?? 0)} = ${money((parseNum(deposit) ?? 0) + (parseNum(rent) ?? 0))}. Only money paid beyond the deposit counts as collected.`}><input inputMode="decimal" value={paid} onChange={(e) => setPaid(e.target.value)} placeholder="0" /></Field>
+              {paidNow > 0 && <Field label="Paid by"><select value={method} onChange={(e) => setMethod(e.target.value as any)}><option value="cash">Cash</option><option value="mpesa">M-Pesa</option><option value="bank">Bank</option></select></Field>}
+            </div>
+            {paidNow > 0 && method === 'mpesa' && <Field label="M-Pesa code" hint={codeBad ? 'Enter the code from the message, e.g. SGH7K2LMNP' : undefined}><input value={code} onChange={(e) => setCode(e.target.value)} autoCapitalize="characters" aria-invalid={codeBad} /></Field>}
+          </>
         )}
         <button type="button" className="link" onClick={() => setMore(!more)} aria-expanded={more}>{more ? '− Fewer details' : '+ More details (ID number, group, deposit, lease end)'}</button>
         {more && (
