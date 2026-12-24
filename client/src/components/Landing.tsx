@@ -134,10 +134,10 @@ export function Landing({ onDone }: { onDone: () => void }) {
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value })
 
   const form = view !== 'landing' && (
-    <div className="auth-overlay" onMouseDown={(e) => e.target === e.currentTarget && setView('landing')}>
+    <div className="auth-overlay" onMouseDown={(e) => e.target === e.currentTarget && (setErr(null), setView('landing'))}>
       {codeChannel ? <CodePanel identifier={f.email} channel={codeChannel} onBack={() => setCodeChannel(null)} onToken={finish} /> : <form className="login-card" onSubmit={(e) => { e.preventDefault(); view === 'login' ? go('/auth/login', { identifier: f.email, password: f.password }) : go('/auth/register', LIVE ? { name: f.name, business: f.business, phone: f.phone, email: f.email, password: f.password, county: f.county || undefined, units: f.units ? Number(f.units) : undefined, accept_terms: terms, turnstile: human || undefined } : f) }}>
-        <button type="button" className="auth-x" aria-label="Close" onClick={() => setView('landing')}>×</button>
-        <button type="button" className="logo-btn" aria-label="Back to home" onClick={() => setView('landing')}><img className="oduma-big" src={LOGO} alt="Oduma Corp" width="72" height="72" /></button>
+        <button type="button" className="auth-x" aria-label="Close" onClick={() => (setErr(null), setView('landing'))}>×</button>
+        <button type="button" className="logo-btn" aria-label="Back to home" onClick={() => (setErr(null), setView('landing'))}><img className="oduma-big" src={LOGO} alt="Oduma Corp" width="72" height="72" /></button>
         <h1>{view === 'login' ? 'Welcome back' : 'Create your account'}</h1>
         <p className="muted">{view === 'login' ? 'Sign in to manage your buildings' : 'Free to try. Add your first property in a minute.'}</p>
         {view === 'signup' && <label className="field"><span>Your name</span><input value={f.name} onChange={set('name')} autoComplete="name" required autoFocus /></label>}
@@ -174,7 +174,7 @@ export function Landing({ onDone }: { onDone: () => void }) {
   return (
     <div className="landing">
       <header className="l-nav">
-        <a className="brand brand-link" href={BASE} aria-label="RentRoll home" onClick={(e) => { e.preventDefault(); setView('landing'); window.scrollTo({ top: 0, behavior: 'smooth' }) }}><img className="oduma-mark" src={LOGO} alt="Oduma Corp" width="38" height="38" /><b>RentRoll</b><small>by Oduma Corp</small></a>
+        <a className="brand brand-link" href={BASE} aria-label="RentRoll home" onClick={(e) => { e.preventDefault(); (setErr(null), setView('landing')); window.scrollTo({ top: 0, behavior: 'smooth' }) }}><img className="oduma-mark" src={LOGO} alt="Oduma Corp" width="38" height="38" /><b>RentRoll</b><small>by Oduma Corp</small></a>
         <nav>{hasAdminSession() && <a className="btn primary" href={adminUrl}>← Back to admin dashboard</a>}<a href="#features">Features</a><a href="#how">How it works</a><a href="#pricing">Pricing</a><button className="btn ghost light" onClick={() => open('login')}>Sign in</button><button className="btn primary" onClick={() => open('signup')}>Sign up</button></nav>
         <button type="button" className="l-burger" aria-label="Open menu" aria-expanded={menu} onClick={() => setMenu(true)}><span /><span /><span /></button>
       </header>

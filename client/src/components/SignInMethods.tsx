@@ -66,7 +66,7 @@ export function CodePanel({ identifier, channel, onBack, onToken }: { identifier
 }
 
 export async function passkeySignIn(onToken: (t: string) => void, onError: (e: Error) => void) {
-  try { onToken(await signInWithPasskey()) } catch (e) { onError(e as Error) }
+  try { onToken(await signInWithPasskey()) } catch (e) { if (!(e as any).cancelled) onError(e as Error) } // closing the prompt is a choice, not an error
 }
 
 /** Settings card: passkeys on this account. */

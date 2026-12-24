@@ -8,7 +8,7 @@ export const passkeysSupported = () => typeof window !== 'undefined' && !!window
 
 function friendly(e: unknown): Error {
   const name = (e as any)?.name
-  if (name === 'NotAllowedError' || name === 'AbortError') return new Error('The passkey prompt was cancelled or timed out.')
+  if (name === 'NotAllowedError' || name === 'AbortError') return Object.assign(new Error('The passkey prompt was cancelled or timed out.'), { cancelled: true })
   if (name === 'InvalidStateError') return new Error('This device already has a passkey for your account.')
   if (name === 'SecurityError') return new Error('Passkeys do not work on this web address.')
   return e instanceof Error ? e : new Error('Passkey failed')

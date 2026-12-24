@@ -1,0 +1,32 @@
+name: CI
+on:
+  pull_request:
+  push: { branches: [cloudflare-backend] }
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Type checks
+        run: |
+          npm run typecheck -w server
+          (cd worker && npx tsc --noEmit -p .)
+          (cd client && npx tsc --noEmit)
+      - name: Server API tests
+        run: npx tsx --test test/mvp.test.ts
+      - name: Demo (in-browser) tests
+        run: node test/build-demo-harness.mjs && TEST_TARGET=demo npx tsx --test test/mvp.test.ts
+      - name: Worker tests (D1 and Durable Objects emulated)
+        run: npm test -w worker
+      - name: Builds
+        run: |
+          npm run build:demo -w client
+          VITE_LIVE=1 npm run build -w client
+      - name: Worker bundles for Cloudflare
+        run: cd worker && npx wrangler deploy --env staging --dry-run --outdir /tmp/wrangler-out
+      - name: Dependency audit (production dependencies)
+        run: npm audit --omit=dev --audit-level=high
