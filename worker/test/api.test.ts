@@ -62,6 +62,19 @@ describe('sign-up and verification', () => {
   test('duplicate email is refused', async () => { assert.equal((await signup('10')).status, 409) })
 })
 
+describe('browser-style requests', () => {
+  test('reads that carry a JSON content type but no body still work (browsers send this on every call)', async () => {
+    const r = await signup('95'); const t = r.body.token
+    await call('POST', '/auth/verify', { channel: 'email', code: r.body.dev_codes.email }, t)
+    await setStatus('owner95@example.test', 'active')
+    const json = { 'content-type': 'application/json' }
+    for (const path of ['/building', '/buildings', '/dashboard']) assert.equal((await call('GET', path, undefined, t, json)).status, 200, path)
+    // a write with a broken body is still refused
+    const bad = await app.fetch(new Request('http://localhost/api/buildings', { method: 'POST', headers: { 'cf-connecting-ip': '203.0.113.7', authorization: `Bearer ${t}`, ...json }, body: '{nope' }), env)
+    assert.equal(bad.status >= 400 && bad.status < 500, true)
+  })
+})
+
 describe('login and sessions', () => {
   test('sign in with email, phone number or business name; wrong or ambiguous names are refused', async () => {
     const pw = 'correct-horse-9'

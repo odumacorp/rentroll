@@ -51,7 +51,11 @@ async function handle(request: Request): Promise<Response> {
   const ct = h.get('content-type') ?? ''
   try {
     if (ct.includes('multipart/form-data')) req.formData = await request.formData()
-    else if (ct.includes('json')) req.body = await request.json()
+    else if (ct.includes('json') && request.method !== 'GET' && request.method !== 'HEAD') {
+      // browsers send a JSON content type even on requests with no body; an empty body means "nothing sent", not an error
+      const text = await request.text()
+      if (text.trim()) req.body = JSON.parse(text)
+    }
   } catch { return Response.json({ error: 'Bad request body' }, { status: 400 }) }
 
   const res = new Res()
