@@ -566,3 +566,8 @@ button.a-click:hover { border-color: #0d9488; box-shadow: 0 6px 18px rgba(13,148
   .a-bottom::-webkit-scrollbar { display: none; } .a-bottom button { flex: 1 0 auto; white-space: nowrap; min-height: 44px; }
   .page.admin, .page { padding-bottom: 84px; }
 }
+
+/* links styled as buttons behave like buttons: same size rules, no underline */
+a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; box-sizing: border-box; }
+.btn.block, a.btn.block { display: flex; width: 100%; }
+.login-card .btn.block + .btn.block, .login-card .btn.block + a.btn.block { margin-top: 10px; }
