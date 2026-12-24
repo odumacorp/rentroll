@@ -36,10 +36,12 @@ export function AssignTenantModal({ unit, listPrice, onClose }: { unit: UnitRow;
   const [depositEdit, setDeposit] = useState<string | null>(null)
   const deposit = depositEdit ?? rent
   const [garbage, setGarbage] = useState('')
-  const [paid, setPaid] = useState('')
+  const [paidEdit, setPaid] = useState<string | null>(null)
   const [method, setMethod] = useState<'cash' | 'mpesa' | 'bank'>('cash')
   const [code, setCode] = useState('')
   const dueNow = (parseNum(rent) ?? 0) + (parseNum(deposit) ?? 0) + (parseNum(garbage) ?? 0)
+  // Recorded as paid in full by default; the landlord changes it when the tenant has not paid
+  const paid = paidEdit ?? String(dueNow)
   const paidNow = parseNum(paid) ?? 0
   const save = useMutation({
     mutationFn: () => api(`/units/${unit.id}/lease`, { body: {
@@ -72,6 +74,10 @@ export function AssignTenantModal({ unit, listPrice, onClose }: { unit: UnitRow;
         <Field label="Total paid (KES)" hint={`Due now: ${money(dueNow)} (rent + deposit${parseNum(garbage) ? ' + garbage' : ''})`}><input inputMode="decimal" value={paid} onChange={(e) => setPaid(e.target.value)} placeholder="0" /></Field>
         <Field label="Paid by"><select value={method} onChange={(e) => setMethod(e.target.value as any)}><option value="cash">Cash</option><option value="mpesa">M-Pesa</option><option value="bank">Bank</option></select></Field>
         {method === 'mpesa' && paidNow > (parseNum(deposit) ?? 0) && <Field label="M-Pesa code"><input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="SGH7K2LMNP" /></Field>}
+      </div>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <button type="button" className="btn sm" onClick={() => setPaid('0')} disabled={paidNow === 0}>Not paid yet</button>
+        <button type="button" className="btn sm" onClick={() => setPaid(null)} disabled={paidEdit === null}>Paid in full</button>
       </div>
       {paidNow > 0 && (
         <p className="muted small">

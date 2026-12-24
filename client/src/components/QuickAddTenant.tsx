@@ -19,7 +19,7 @@ export function QuickAddTenant({ groups, existing, onClose }: { groups: TenantGr
   const [start, setStart] = useState(todayStr())
   const [end, setEnd] = useState('')
   const [group, setGroup] = useState('')
-  const [paid, setPaid] = useState('')
+  const [paidEdit, setPaid] = useState<string | null>(null)
   const [method, setMethod] = useState<'cash' | 'mpesa' | 'bank'>('cash')
   const [code, setCode] = useState('')
   const [more, setMore] = useState(false)
@@ -34,6 +34,8 @@ export function QuickAddTenant({ groups, existing, onClose }: { groups: TenantGr
   const phoneBad = !!p.phone.trim() && digits(p.phone).length < 9
   const emailBad = !!p.email.trim() && !/^\S+@\S+\.\S+$/.test(p.email.trim())
   const rentBad = !!unit && (parseNum(rent) === null || (parseNum(rent) ?? 0) < 0)
+  // Recorded as paid in full by default; change it, or tap Not paid yet, when the tenant has not paid
+  const paid = paidEdit ?? String((parseNum(deposit) ?? 0) + (parseNum(rent) ?? 0))
   const paidNow = parseNum(paid) ?? 0
   const codeBad = paidNow > 0 && method === 'mpesa' && !/^[A-Za-z0-9]{8,12}$/.test(code.trim())
   const ok = !codeBad && !!p.name.trim() && !phoneBad && !emailBad && !rentBad && !(end && end < start)
@@ -60,7 +62,7 @@ export function QuickAddTenant({ groups, existing, onClose }: { groups: TenantGr
       toast(`${r.name} added. Ready for the next tenant.`)
       // clear the person, move to the next vacant unit, keep dates and group
       const left = vacant.filter((u) => u.id !== unit?.id)
-      setP({ name: '', phone: '', email: '', national_id: '' }); setRent(null); setDeposit(null); setPaid(''); setCode('')
+      setP({ name: '', phone: '', email: '', national_id: '' }); setRent(null); setDeposit(null); setPaid(null); setCode('')
       setUnitId(unit ? (left.find((u) => u.floor === unit.floor) ?? left[0])?.id ?? '' : '')
       setTimeout(() => nameRef.current?.focus(), 30)
     } catch { /* shown below */ }
@@ -99,6 +101,10 @@ export function QuickAddTenant({ groups, existing, onClose }: { groups: TenantGr
             <div className="grid2">
               <Field label="Paid so far (KSh)" hint={`Deposit ${money(parseNum(deposit) ?? 0)} + first rent ${money(parseNum(rent) ?? 0)} = ${money((parseNum(deposit) ?? 0) + (parseNum(rent) ?? 0))}. Only money paid beyond the deposit counts as collected.`}><input inputMode="decimal" value={paid} onChange={(e) => setPaid(e.target.value)} placeholder="0" /></Field>
               {paidNow > 0 && <Field label="Paid by"><select value={method} onChange={(e) => setMethod(e.target.value as any)}><option value="cash">Cash</option><option value="mpesa">M-Pesa</option><option value="bank">Bank</option></select></Field>}
+            </div>
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" className="btn sm" onClick={() => setPaid('0')} disabled={paidNow === 0}>Not paid yet</button>
+              <button type="button" className="btn sm" onClick={() => setPaid(null)} disabled={paidEdit === null}>Paid in full</button>
             </div>
             {paidNow > 0 && method === 'mpesa' && <Field label="M-Pesa code" hint={codeBad ? 'Enter the code from the message, e.g. SGH7K2LMNP' : undefined}><input value={code} onChange={(e) => setCode(e.target.value)} autoCapitalize="characters" aria-invalid={codeBad} /></Field>}
           </>
