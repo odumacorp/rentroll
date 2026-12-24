@@ -1,3 +1,4 @@
+import { LIVE } from '../live'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, openBillPdf, setToken } from '../api'
@@ -200,4 +201,7 @@ export function SettingsPage({ onLogout, onPropertyDeleted }: { onLogout: () => 
   )
 }
 
-export const signOut = () => { setToken(null); window.dispatchEvent(new Event('rentroll:logout')) }
+export const signOut = () => {
+  if (LIVE) api('/auth/logout', { method: 'POST', body: {} }).catch(() => {}) // revoke on the server; ignore failures
+  setToken(null); window.dispatchEvent(new Event('rentroll:logout'))
+}

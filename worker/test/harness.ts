@@ -10,8 +10,16 @@ const Real: any = req(['better', 'sqlite3'].join('-'))
 const fs: typeof import('node:fs') = req(['node', 'fs'].join(':')) // the bundle maps node:fs to the in-memory shim
 
 class FakeD1 {
-  raw = new Real(':memory:')
-  constructor() { for (const f of fs.readdirSync(path.resolve('migrations')).sort()) this.raw.exec(fs.readFileSync(path.join('migrations', f), 'utf8')) }
+  raw: any
+  constructor(file = ':memory:') {
+    this.raw = new Real(file)
+    this.raw.exec('CREATE TABLE IF NOT EXISTS _applied (name TEXT PRIMARY KEY)')
+    for (const f of fs.readdirSync(path.resolve('migrations')).sort()) {
+      if (this.raw.prepare('SELECT 1 FROM _applied WHERE name = ?').get(f)) continue
+      this.raw.exec(fs.readFileSync(path.join('migrations', f), 'utf8'))
+      this.raw.prepare('INSERT INTO _applied (name) VALUES (?)').run(f)
+    }
+  }
   prepare(sql: string) { return new Stmt(this.raw, sql) }
   async batch(stmts: Stmt[]) { return this.raw.transaction(() => stmts.map((s) => s.execSync()))() }
 }
@@ -31,7 +39,8 @@ class Stmt {
 }
 
 export class FakeStorage {
-  raw = new Real(':memory:')
+  raw: any
+  constructor(file = ':memory:') { this.raw = new Real(file) }
   sql = {
     exec: (q: string, ...b: any[]) => {
       let rows: any[] = []
@@ -50,14 +59,20 @@ export class FakeStorage {
 
 export class FakeOrgNamespace {
   stores = new Map<string, FakeStorage>()
+  constructor(private dir?: string) {}
   idFromName(n: string) { return n }
   get(id: string) {
-    if (!this.stores.has(id)) { const s = new FakeStorage(); initOrgStorage(s as any); this.stores.set(id, s) }
+    if (!this.stores.has(id)) {
+      if (!/^[a-f0-9]+$/.test(id)) throw new Error('bad organisation id')
+      const s = new FakeStorage(this.dir ? path.join(this.dir, `org-${id}.db`) : ':memory:'); initOrgStorage(s as any); this.stores.set(id, s)
+    }
     const s = this.stores.get(id)!
     return { fetch: (r: Request) => handleOrgRequest(s as any, r) }
   }
 }
 
-export function makeEnv() {
-  return { CONTROL: new FakeD1() as any, ORG: new FakeOrgNamespace() as any, ENVIRONMENT: 'development' as const }
+/** `dir` makes the databases files that survive restarts (local development); without it everything is in memory (tests). */
+export function makeEnv(dir?: string) {
+  if (dir) fs.mkdirSync(dir, { recursive: true })
+  return { CONTROL: new FakeD1(dir ? path.join(dir, 'control.db') : ':memory:') as any, ORG: new FakeOrgNamespace(dir) as any, ENVIRONMENT: 'development' as const }
 }

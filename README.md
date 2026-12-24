@@ -109,3 +109,14 @@ The web app is wrapped with [Capacitor](https://capacitorjs.com) (`client/androi
 ### Viewing on iPhone with Expo Go
 
 `mobile/` is an Expo app that opens the live RentRoll site in a full-screen native web view. On a Mac: `cd mobile && npx expo start`, then scan the QR code with the iPhone camera (Expo Go installed, same Wi-Fi). To point it at your own server, start with `EXPO_PUBLIC_APP_URL=https://your-server npx expo start`.
+
+## Live version (Cloudflare) — work in progress
+
+The live product runs on Cloudflare (Workers, D1, one Durable Object database per landlord organisation). See `PLAN.md`, `SECURITY_REVIEW.md` and `GO_LIVE.md`. Nothing is deployed yet.
+
+```bash
+npm run dev:live      # local Worker (Node, SQLite files in worker/.dev-data) on :4001 + the web app on :5173 in live mode
+npm run test:worker   # 43 tests: sign-up, verification, approvals, status gate, isolation, admin sign-in, audit log
+```
+
+`dev:live` creates a local admin (`dev@oduma.test` / `dev-admin-passphrase`, override with `DEV_ADMIN_EMAIL` and `DEV_ADMIN_PASSWORD`). Sign in at http://localhost:5173/admin; the first sign-in shows a key to add to an authenticator app. While running locally, verification codes are shown on screen because no SMS or email is sent yet. The demo site and `npm run dev` (old Express server) are unchanged.

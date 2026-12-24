@@ -9,6 +9,8 @@ import { BillsPage, SettingsPage, signOut } from './components/Pages'
 import { PropertiesPage } from './components/Properties'
 import { TenantsPage } from './components/Tenants'
 import { UnitPanel } from './components/UnitPanel'
+import { BlockedScreen, StatusBanner, VerifyScreen, type LiveMe } from './components/LiveStatus'
+import { LIVE } from './live'
 
 type Tab = 'home' | 'bills' | 'tenants' | 'properties' | 'settings'
 const TABS: [Tab, string, string][] = [['home', 'Building', '▦'], ['bills', 'Bills', '🧾'], ['tenants', 'Tenants', '👥'], ['properties', 'Properties', '🏢'], ['settings', 'Settings', '⚙']]
@@ -27,9 +29,11 @@ export default function App() {
   }, [qc])
 
   // an admin account never uses the landlord app: send it to the admin console
-  const me = useQuery({ queryKey: ['me'], queryFn: () => api<{ is_admin: boolean }>('/auth/me'), enabled: authed, staleTime: 5 * 60_000 })
+  const me = useQuery({ queryKey: ['me'], queryFn: async () => (LIVE ? { is_admin: false, ...(await api<LiveMe>('/auth/me')) } as { is_admin: boolean } & Partial<LiveMe> : api<{ is_admin: boolean }>('/auth/me')), enabled: authed, staleTime: LIVE ? 30_000 : 5 * 60_000 })
+  const status = (me.data as Partial<LiveMe> | undefined)?.org?.status
+  const open = !LIVE || (!!status && !['pending_verification', 'suspended', 'rejected', 'closed'].includes(status)) // the data endpoints answer 403 otherwise
   useEffect(() => { if (me.data?.is_admin) adoptAdminSession(getToken()!) }, [me.data])
-  const props = useQuery({ queryKey: ['buildings'], queryFn: () => api<{ current: number; buildings: PropertyRow[] }>('/buildings'), enabled: authed && me.data?.is_admin === false })
+  const props = useQuery({ queryKey: ['buildings'], queryFn: () => api<{ current: number; buildings: PropertyRow[] }>('/buildings'), enabled: authed && me.data?.is_admin === false && open })
   const switchTo = (id: number) => {
     setBuildingId(id)
     qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'buildings' })
@@ -41,17 +45,20 @@ export default function App() {
     const d = props.data
     if (d && !d.buildings.some((x) => String(x.id) === bid)) { setBuildingId(d.current); setBid(String(d.current)); qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'buildings' }) }
   }, [props.data, bid, qc])
-  const b = useQuery({ queryKey: ['building'], queryFn: () => api<BuildingResponse>('/building'), enabled: authed && me.data?.is_admin === false })
+  const b = useQuery({ queryKey: ['building'], queryFn: () => api<BuildingResponse>('/building'), enabled: authed && me.data?.is_admin === false && open })
   useEffect(() => { if (authed) pageview(tab) }, [tab, authed])
   useEffect(() => { document.body.classList.toggle('panel-open', unitId !== null) }, [unitId])
 
   if (!authed) return <Landing onDone={() => setAuthed(true)} />
   if (!me.data || me.data.is_admin) return <div className="spinner">Loading…</div>
+  if (LIVE && status === 'pending_verification') return <VerifyScreen me={me.data as LiveMe} />
+  if (LIVE && status && ['suspended', 'rejected', 'closed'].includes(status)) return <BlockedScreen me={me.data as LiveMe} />
   const openUnit = (id: number | null) => setUnitId(id)
   const goTab = (t: Tab) => { setUnitId(null); setTab(t) } // the unit panel belongs to the page it was opened from
 
   return (
     <div className={'app' + (unitId ? ' with-panel' : '')}>
+      {LIVE && <StatusBanner me={me.data as LiveMe} />}
       <header className="topbar">
         <div className="brand"><button className="logo-btn" aria-label="Go to the building view" onClick={() => { setTab('home'); setUnitId(null); window.scrollTo({ top: 0, behavior: 'smooth' }) }}><span className="logo">▦</span></button>
           <div className="switcher">

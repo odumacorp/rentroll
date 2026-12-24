@@ -4,6 +4,7 @@ import { adoptAdminSession, api, setToken } from '../api'
 import { ErrorBox } from './ui'
 import { action, pageview } from '../track'
 import { BASE, LOGO, adminUrl, hasAdminSession } from '../route'
+import { DEMO_SITE, LIVE } from '../live'
 
 type View = 'landing' | 'login' | 'signup'
 
@@ -93,7 +94,8 @@ const FEATURES: [string, string, string][] = [
 
 export function Landing({ onDone }: { onDone: () => void }) {
   const [view, setView] = useState<View>('landing')
-  const [f, setF] = useState({ name: '', email: '', password: '', property: '', location: '' })
+  const [f, setF] = useState({ name: '', email: '', password: '', property: '', location: '', business: '', phone: '', county: '', units: '' })
+  const [terms, setTerms] = useState(false)
   const [err, setErr] = useState<Error | null>(null)
   const [busy, setBusy] = useState(false)
   const go = async (path: string, body: object) => {
@@ -110,20 +112,31 @@ export function Landing({ onDone }: { onDone: () => void }) {
   }
   useEffect(() => { pageview(view) }, [view])
   const open = (v: View) => { setErr(null); if (v !== 'landing') action(v === 'signup' ? 'signup_open' : 'login_open'); setView(v) }
-  const demo = () => go('/auth/login', { email: 'demo@rentroll.test', password: 'demo1234' })
+  const demo = () => (LIVE ? location.assign(DEMO_SITE) : go('/auth/login', { email: 'demo@rentroll.test', password: 'demo1234' }))
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value })
 
   const form = view !== 'landing' && (
     <div className="auth-overlay" onMouseDown={(e) => e.target === e.currentTarget && setView('landing')}>
-      <form className="login-card" onSubmit={(e) => { e.preventDefault(); view === 'login' ? go('/auth/login', { email: f.email, password: f.password }) : go('/auth/register', f) }}>
+      <form className="login-card" onSubmit={(e) => { e.preventDefault(); view === 'login' ? go('/auth/login', { email: f.email, password: f.password }) : go('/auth/register', LIVE ? { name: f.name, business: f.business, phone: f.phone, email: f.email, password: f.password, county: f.county || undefined, units: f.units ? Number(f.units) : undefined, accept_terms: terms } : f) }}>
         <button type="button" className="auth-x" aria-label="Close" onClick={() => setView('landing')}>×</button>
         <button type="button" className="logo-btn" aria-label="Back to home" onClick={() => setView('landing')}><img className="oduma-big" src={LOGO} alt="Oduma Corp" width="72" height="72" /></button>
         <h1>{view === 'login' ? 'Welcome back' : 'Create your account'}</h1>
         <p className="muted">{view === 'login' ? 'Sign in to manage your buildings' : 'Free to try. Add your first property in a minute.'}</p>
         {view === 'signup' && <label className="field"><span>Your name</span><input value={f.name} onChange={set('name')} autoComplete="name" required autoFocus /></label>}
         <label className="field"><span>Email</span><input type="email" value={f.email} onChange={set('email')} autoComplete="username" required autoFocus={view === 'login'} /></label>
-        <label className="field"><span>Password{view === 'signup' && ' (8+ characters)'}</span><input type="password" value={f.password} onChange={set('password')} autoComplete={view === 'login' ? 'current-password' : 'new-password'} minLength={view === 'signup' ? 8 : 1} required /></label>
-        {view === 'signup' && (
+        <label className="field"><span>Password{view === 'signup' && (LIVE ? ' (10+ characters)' : ' (8+ characters)')}</span><input type="password" value={f.password} onChange={set('password')} autoComplete={view === 'login' ? 'current-password' : 'new-password'} minLength={view === 'signup' ? (LIVE ? 10 : 8) : 1} required /></label>
+        {view === 'signup' && LIVE && (
+          <>
+            <label className="field"><span>Business or property name</span><input value={f.business} onChange={set('business')} required /></label>
+            <div className="grid2">
+              <label className="field"><span>Phone</span><input value={f.phone} onChange={set('phone')} inputMode="tel" placeholder="07XX XXX XXX" required /></label>
+              <label className="field"><span>County</span><input value={f.county} onChange={set('county')} placeholder="e.g. Nakuru" /></label>
+            </div>
+            <label className="field"><span>About how many units?</span><input value={f.units} onChange={set('units')} inputMode="numeric" placeholder="e.g. 24" /></label>
+            <label className="row small"><input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} required /> I accept the terms and privacy policy (draft, pending legal review)</label>
+          </>
+        )}
+        {view === 'signup' && !LIVE && (
           <div className="grid2">
             <label className="field"><span>Property name</span><input value={f.property} onChange={set('property')} placeholder="Optional" /></label>
             <label className="field"><span>Town / area</span><input value={f.location} onChange={set('location')} placeholder="e.g. Nyali" /></label>
@@ -131,7 +144,7 @@ export function Landing({ onDone }: { onDone: () => void }) {
         )}
         <ErrorBox error={err} />
         <button className="btn primary block" disabled={busy}>{busy ? 'Please wait…' : view === 'login' ? 'Sign in' : 'Create account'}</button>
-        <button type="button" className="btn block ghost" disabled={busy} onClick={demo}>Or explore the demo account</button>
+        {LIVE ? <a className="btn block ghost" href={DEMO_SITE}>Or explore the demo</a> : <button type="button" className="btn block ghost" disabled={busy} onClick={demo}>Or explore the demo account</button>}
         <p className="demo-hint">{view === 'login' ? <>New here? <button type="button" className="link" onClick={() => { setErr(null); setView('signup') }}>Create an account</button></> : <>Already have an account? <button type="button" className="link" onClick={() => { setErr(null); setView('login') }}>Sign in</button></>}</p>
         {import.meta.env.MODE === 'demo' && <p className="demo-hint">Online preview: everything runs in your browser. Accounts and changes are kept only until you reload.</p>}
       </form>

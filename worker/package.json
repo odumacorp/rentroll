@@ -3,12 +3,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --local",
+    "dev": "node dev/run.mjs",
     "migrate:local": "wrangler d1 migrations apply rentroll-control --local",
     "typecheck": "tsc --noEmit -p . | grep \"^src/\" ; test $? -ne 0",
     "test": "node test/build.mjs && node --test .test-build/*.mjs"
   },
   "dependencies": {
+    "@hono/node-server": "^2.2.0",
     "hono": "^5.0.5"
   },
   "devDependencies": {

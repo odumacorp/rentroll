@@ -10,7 +10,7 @@ export default defineConfig(({ mode }) => {
   return {
     base: process.env.DEMO_BASE ?? '/',
     plugins: [react()],
-    server: { port: 5173, proxy: { '/api': 'http://localhost:4000', '/uploads': 'http://localhost:4000' } },
+    server: { port: 5173, proxy: { '/api': process.env.API_PROXY ?? 'http://localhost:4000', '/uploads': process.env.API_PROXY ?? 'http://localhost:4000' } },
     resolve: {
       alias: demo ? [
         { find: 'demo-boot', replacement: path.resolve(__dirname, 'src/demo/boot.ts') },

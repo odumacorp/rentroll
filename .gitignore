@@ -17,3 +17,5 @@ client/android/.gradle
 client/android/local.properties
 release/
 .test-build
+.dev-data
+.dev-build

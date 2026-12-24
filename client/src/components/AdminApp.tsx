@@ -4,6 +4,8 @@ import { api, getToken, setToken } from '../api'
 import { BASE, LOGO } from '../route'
 import { AdminPage } from './Admin'
 import { ErrorBox } from './ui'
+import { LIVE } from '../live'
+import { LiveAdminLogin, LiveAdminPage, type AdminMe } from './LiveAdmin'
 
 const DEMO = import.meta.env.MODE === 'demo'
 const PREVIEW_EMAIL = 'admin@rentroll.test'
@@ -44,9 +46,9 @@ export function AdminApp() {
   const qc = useQueryClient()
   const [authed, setAuthed] = useState(!!getToken())
   useEffect(() => { document.title = 'RentRoll Admin'; const h = () => { qc.clear(); setAuthed(false) }; window.addEventListener('rentroll:logout', h); return () => window.removeEventListener('rentroll:logout', h) }, [qc])
-  const me = useQuery({ queryKey: ['me'], queryFn: () => api<{ email: string; is_admin: boolean }>('/auth/me'), enabled: authed, retry: false })
-  const signOut = () => { setToken(null); qc.clear(); setAuthed(false) }
-  if (!authed) return <AdminLogin onDone={() => setAuthed(true)} />
+  const me = useQuery({ queryKey: ['me'], queryFn: () => (LIVE ? api<AdminMe>('/admin/me').then((m) => ({ ...m, is_admin: true })) : api<{ email: string; is_admin: boolean }>('/auth/me')), enabled: authed, retry: false })
+  const signOut = () => { if (LIVE) api('/admin/logout', { method: 'POST', body: {} }).catch(() => {}); setToken(null); qc.clear(); setAuthed(false) }
+  if (!authed) return LIVE ? <LiveAdminLogin onDone={() => setAuthed(true)} /> : <AdminLogin onDone={() => setAuthed(true)} />
   if (me.isLoading) return <div className="spinner">Loading…</div>
   if (me.error || !me.data?.is_admin) {
     return (
@@ -63,7 +65,7 @@ export function AdminApp() {
         <a className="brand brand-link" href={BASE} aria-label="View the website"><img className="oduma-mark" src={LOGO} alt="Oduma Corp" width="34" height="34" /><b>RentRoll Admin</b></a>
         <div className="row"><span className="muted small admin-email">{me.data.email}</span><a className="btn sm ghost light" href={BASE}>View site ↗</a><button className="btn sm ghost light" onClick={signOut}>Sign out</button></div>
       </header>
-      <main className="main"><AdminPage /></main>
+      <main className="main">{LIVE ? <LiveAdminPage me={me.data as unknown as AdminMe} /> : <AdminPage />}</main>
     </div>
   )
 }
