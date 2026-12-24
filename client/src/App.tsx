@@ -1,3 +1,4 @@
+import { BuildingIcon } from './components/BuildingIcon'
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { adoptAdminSession, api, exitSupportMode, getBuildingId, getToken, inSupportMode, setBuildingId } from './api'
@@ -66,10 +67,10 @@ export default function App() {
       {inSupportMode() && <div role="status" style={{ background: '#7c2d12', color: '#fff', padding: '8px 16px', fontSize: 14, textAlign: 'center' }}>Support mode: you are working inside {(me.data as LiveMe).org?.name} with their permission. Every change is logged. <button className="btn sm" style={{ marginLeft: 8 }} onClick={exitSupportMode}>Exit support mode</button></div>}
       {LIVE && <StatusBanner me={me.data as LiveMe} />}
       <header className="topbar">
-        <div className="brand"><button className="logo-btn" aria-label="Go to the building view" onClick={() => { setTab('home'); setUnitId(null); window.scrollTo({ top: 0, behavior: 'smooth' }) }}><span className="logo">▦</span></button>
+        <div className="brand"><button className="logo-btn" aria-label="Go to the building view" onClick={() => { setTab('home'); setUnitId(null); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>{(() => { const cur = props.data?.buildings.find((p) => String(p.id) === String(bid ?? props.data?.current)); return cur ? <BuildingIcon name={cur.name} icon={cur.icon} color={cur.icon_color} size={36} /> : <span className="logo">▦</span> })()}</button>
           <div className="switcher">
             <select aria-label="Property" value={bid ?? props.data?.current ?? ''} onChange={(e) => e.target.value === 'add' ? goTab('properties') : switchTo(Number(e.target.value))}>
-              {(props.data?.buildings ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}{p.location ? ` · ${p.location}` : ''}</option>)}
+              {(props.data?.buildings ?? []).map((p) => <option key={p.id} value={p.id}>{p.icon && p.icon !== 'initials' && !p.icon.startsWith('data:') ? p.icon + ' ' : ''}{p.name}{p.location ? ` · ${p.location}` : ''}</option>)}
               <option value="add">⊕ All properties / add…</option>
             </select>
           </div>

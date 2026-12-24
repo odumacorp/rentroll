@@ -191,6 +191,8 @@ CREATE TABLE IF NOT EXISTS campaign_links (
 // light migrations for databases created before these columns existed
 const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as any[]).map((c) => c.name)
 if (!cols('buildings').includes('design')) db.exec('ALTER TABLE buildings ADD COLUMN design TEXT')
+if (!cols('buildings').includes('icon')) db.exec('ALTER TABLE buildings ADD COLUMN icon TEXT')
+if (!cols('buildings').includes('icon_color')) db.exec('ALTER TABLE buildings ADD COLUMN icon_color TEXT')
 if (!cols('buildings').includes('location')) db.exec('ALTER TABLE buildings ADD COLUMN location TEXT')
 if (!cols('tenants').includes('group_id')) db.exec('ALTER TABLE tenants ADD COLUMN group_id INTEGER')
 if (!cols('messages').includes('tenant_id')) db.exec('ALTER TABLE messages ADD COLUMN tenant_id INTEGER')

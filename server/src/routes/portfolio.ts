@@ -1,3 +1,4 @@
+import { PROPERTY_COLORS, validIcon } from '../propertyIcons.js'
 import { Router } from 'express'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -22,7 +23,7 @@ function stats(buildingId: number) {
 }
 
 portfolioRouter.get('/buildings', wrap((req, res) => {
-  const rows = db.prepare('SELECT id, name, location, address, currency FROM buildings WHERE landlord_id = ? ORDER BY id').all(req.auth.landlordId) as any[]
+  const rows = db.prepare('SELECT id, name, location, address, currency, icon, icon_color FROM buildings WHERE landlord_id = ? ORDER BY id').all(req.auth.landlordId) as any[]
   res.json({ current: req.auth.buildingId, buildings: rows.map((b) => ({ ...b, ...stats(b.id) })) })
 }))
 
@@ -37,6 +38,7 @@ portfolioRouter.post('/buildings', wrap((req, res) => {
       units: z.array(z.object({ type: z.string().trim().min(1).max(30), count: z.number().int().min(1).max(30) })).min(1).max(12),
     })).min(1).max(31).optional(),
     copy_from_current: z.boolean().default(false),
+    icon: z.string().refine(validIcon, 'Choose an icon or upload a PNG, JPEG or WebP picture (small)').nullish(), icon_color: z.enum(PROPERTY_COLORS as [string, ...string[]]).nullish(),
   }).parse(req.body)
   if (b.layout) {
     if (new Set(b.layout.map((f) => f.floor)).size !== b.layout.length) throw new HttpError(400, 'A floor is listed twice')
@@ -50,6 +52,7 @@ portfolioRouter.post('/buildings', wrap((req, res) => {
       req.auth.landlordId, b.name, b.location ?? null, b.address ?? null, b.currency.toUpperCase(),
       src?.landlord_display_name ?? null, src?.landlord_phone ?? null, src?.landlord_email ?? null, src?.payment_instructions ?? null,
       src?.due_day ?? 5, src?.water_rate ?? 0, src?.electricity_rate ?? 0, src?.mpesa_enabled ?? 1, src?.mpesa_shortcode ?? null, src?.mpesa_account_hint ?? 'unit').lastInsertRowid)
+    if (b.icon || b.icon_color) db.prepare('UPDATE buildings SET icon = ?, icon_color = ? WHERE id = ?').run(b.icon ?? null, b.icon_color ?? null, bid)
     if (src) db.prepare('INSERT INTO type_prices (building_id, type, rent) SELECT ?, type, rent FROM type_prices WHERE building_id = ?').run(bid, src.id)
     const letters = 'ABCDEFGHJKLMNPQRTUVWXYZ'
     const plan = b.layout

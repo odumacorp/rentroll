@@ -1,3 +1,4 @@
+import { IconPicker } from './BuildingIcon'
 import { SecurityCard } from './SignInMethods'
 import { LIVE } from '../live'
 import { useState } from 'react'
@@ -142,6 +143,7 @@ export function SettingsPage({ onLogout, onPropertyDeleted }: { onLogout: () => 
 
       <section className="card">
         <h3>Building & landlord details <small className="muted">(shown on bills)</small></h3>
+        <Field label="Icon and colour"><IconPicker name={b.name} icon={b.icon ?? null} color={b.icon_color ?? null} onChange={(v) => set(v)} /></Field>
         <Field label="Building name"><input value={b.name} onChange={(e) => set({ name: e.target.value })} /></Field>
         <Field label="Location (town / area)"><input value={b.location ?? ''} onChange={(e) => set({ location: e.target.value })} placeholder="e.g. Nyali, Mombasa" /></Field>
         <Field label="Address"><input value={b.address ?? ''} onChange={(e) => set({ address: e.target.value })} /></Field>

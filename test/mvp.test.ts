@@ -654,6 +654,29 @@ describe('settings', () => {
   })
 })
 
+describe('property icon and picture', () => {
+  test('choose an icon and colour, upload a small picture, reject anything else', async () => {
+    const b = (await api.call('GET', '/building', undefined, { token: A })).body.building
+    const base = { ...b, mpesa_enabled: !!b.mpesa_enabled }
+    ok(await api.call('PUT', '/building', { ...base, icon: '🏬', icon_color: '#2563eb' }, { token: A }))
+    let list = (await api.call('GET', '/buildings', undefined, { token: A })).body.buildings.find((x: any) => x.id === b.id)
+    assert.equal(list.icon, '🏬'); assert.equal(list.icon_color, '#2563eb')
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+    ok(await api.call('PUT', '/building', { ...base, icon: png, icon_color: '#2563eb' }, { token: A }))
+    list = (await api.call('GET', '/buildings', undefined, { token: A })).body.buildings.find((x: any) => x.id === b.id)
+    assert.equal(list.icon, png)
+    for (const bad of ['data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=', 'data:text/html;base64,PGI+', 'javascript:alert(1)', 'data:image/png;base64,' + 'A'.repeat(70000), 'not-an-icon'])
+      assert.equal((await api.call('PUT', '/building', { ...base, icon: bad }, { token: A })).status, 400, bad.slice(0, 30))
+    assert.equal((await api.call('PUT', '/building', { ...base, icon: '🏬', icon_color: 'red' }, { token: A })).status, 400)
+    ok(await api.call('PUT', '/building', { ...base, icon: null, icon_color: null }, { token: A }))
+  })
+  test('a new property can start with an icon', async () => {
+    const r = await api.call('POST', '/buildings', { name: 'Icon Court', floors: 1, per_floor: 1, icon: '🌳', icon_color: '#16a34a' }, { token: A }); ok(r)
+    const mine = (await api.call('GET', '/buildings', undefined, { token: A })).body.buildings.find((x: any) => x.id === r.body.id)
+    assert.equal(mine.icon, '🌳')
+  })
+})
+
 describe('tenant import', () => {
   before(() => {
     const bid = (api.sql.prepare("SELECT b.id FROM buildings b JOIN landlords l ON l.id = b.landlord_id WHERE l.email = 'other@example.test' ORDER BY b.id LIMIT 1").get() as any).id

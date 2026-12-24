@@ -1,3 +1,4 @@
+import { PROPERTY_COLORS, validIcon } from '../propertyIcons.js'
 import { Router } from 'express'
 import multer from 'multer'
 import crypto from 'node:crypto'
@@ -74,6 +75,7 @@ const settings = z.object({
   payment_instructions: z.string().nullish(),
   due_day: z.number().int().min(1).max(28), water_rate: z.number().min(0), electricity_rate: z.number().min(0),
   mpesa_enabled: z.boolean(), mpesa_shortcode: z.string().nullish(), mpesa_account_hint: z.string().nullish(),
+  icon: z.string().refine(validIcon, 'Choose an icon or upload a PNG, JPEG or WebP picture (small)').nullish(), icon_color: z.enum(PROPERTY_COLORS as [string, ...string[]]).nullish(),
 })
 buildingRouter.put('/building', wrap((req, res) => {
   const s = settings.parse(req.body)
@@ -81,6 +83,7 @@ buildingRouter.put('/building', wrap((req, res) => {
     due_day=?, water_rate=?, electricity_rate=?, mpesa_enabled=?, mpesa_shortcode=?, mpesa_account_hint=? WHERE id=?`)
     .run(s.name, s.location ?? null, s.address ?? null, s.landlord_display_name ?? null, s.landlord_phone ?? null, s.landlord_email ?? null, s.payment_instructions ?? null,
       s.due_day, s.water_rate, s.electricity_rate, s.mpesa_enabled ? 1 : 0, s.mpesa_shortcode ?? null, s.mpesa_account_hint ?? null, req.auth.buildingId)
+  if (s.icon !== undefined || s.icon_color !== undefined) db.prepare('UPDATE buildings SET icon = ?, icon_color = ? WHERE id = ?').run(s.icon ?? null, s.icon_color ?? null, req.auth.buildingId)
   res.json({ ok: true })
 }))
 

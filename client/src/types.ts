@@ -8,7 +8,7 @@ export interface Building {
   payment_instructions: string | null; currency: string; due_day: number
   water_rate: number; electricity_rate: number
   mpesa_enabled: number; mpesa_shortcode: string | null; mpesa_account_hint: string | null
-  design: string | null; location: string | null
+  design: string | null; location: string | null; icon?: string | null; icon_color?: string | null
 }
 export interface UnitSummaryRow {
   id: number; label: string; floor: number; position: number; type: string; size_sqm: number | null
@@ -72,7 +72,7 @@ export interface TenantRow extends Tenant {
   balance: number; overdue_amount: number; days_overdue: number
 }
 export interface TenantGroup { id: number; name: string; color: string; count?: number }
-export interface PropertyRow { id: number; name: string; location: string | null; address: string | null; currency: string; units: number; occupied: number; occupancy: number; outstanding: number; arrears_units: number; expected_rent: number }
+export interface PropertyRow { icon?: string | null; icon_color?: string | null; id: number; name: string; location: string | null; address: string | null; currency: string; units: number; occupied: number; occupancy: number; outstanding: number; arrears_units: number; expected_rent: number }
 export interface NotifyResult { sent: number; simulated: number; failed: number; skipped: number; results: { label: string; channel: string; status: string; detail?: string }[] }
 export interface NotifyPreview { recipients: number; sms: number; email: number; samples: { label: string; text: string; phone: string | null; email: string | null }[] }
 

@@ -1,3 +1,4 @@
+import { BuildingIcon, IconPicker } from './BuildingIcon'
 import { UnitTypeSelect } from './UnitTypeSelect'
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -27,7 +28,7 @@ export function PropertiesPage({ onSwitch }: { onSwitch: (id: number) => void })
           <div className="props">
             {list.map((p) => (
               <button key={p.id} className={'prop' + (p.id === q.data!.current ? ' current' : '')} onClick={() => onSwitch(p.id)}>
-                <div className="prop-top"><b>{p.name}</b>{p.id === q.data!.current && <span className="pill ok">Open</span>}</div>
+                <div className="prop-top"><span className="row" style={{ gap: 8, alignItems: 'center' }}><BuildingIcon name={p.name} icon={p.icon} color={p.icon_color} size={28} /><b>{p.name}</b></span>{p.id === q.data!.current && <span className="pill ok">Open</span>}</div>
                 <span className="muted">{p.location || p.address || 'No location set'}</span>
                 <div className="prop-stats">
                   <span><b>{p.units}</b><small>units</small></span>
@@ -48,7 +49,7 @@ type FloorPlan = { type: string; count: string }[]
 const floorName = (f: number) => (f === 0 ? 'Ground floor' : `Floor ${f}`)
 
 function AddProperty({ onClose, onCreated }: { onClose: () => void; onCreated: (id: number) => void }) {
-  const [f, setF] = useState({ name: '', location: '', address: '', currency: 'KES', copy: true })
+  const [f, setF] = useState<{ name: string; location: string; address: string; currency: string; copy: boolean; icon: string; icon_color: string }>({ name: '', location: '', address: '', currency: 'KES', copy: true, icon: 'initials', icon_color: '#0f766e' })
   const [floors, setFloors] = useState<FloorPlan[]>([[{ type: '1BR', count: '4' }], [{ type: '1BR', count: '4' }], [{ type: '1BR', count: '4' }]])
   const n = (c: string) => Math.max(0, Math.min(30, Math.floor(Number(c) || 0)))
   const floorTotal = (p: FloorPlan) => p.reduce((t, r) => t + n(r.count), 0)
@@ -61,13 +62,14 @@ function AddProperty({ onClose, onCreated }: { onClose: () => void; onCreated: (
   const setRow = (fl: number, i: number, p: Partial<{ type: string; count: string }>) => setFloors((cur) => cur.map((rows, x) => (x === fl ? rows.map((r, y) => (y === i ? { ...r, ...p } : r)) : rows)))
   const create = useMutation({
     mutationFn: () => api<{ id: number }>('/buildings', { body: {
-      name: f.name, location: f.location || null, address: f.address || null, currency: f.currency, copy_from_current: f.copy,
+      name: f.name, location: f.location || null, address: f.address || null, currency: f.currency, copy_from_current: f.copy, icon: f.icon, icon_color: f.icon_color,
       layout: floors.map((rows, floor) => ({ floor, units: rows.filter((r) => n(r.count) > 0 && r.type.trim()).map((r) => ({ type: r.type.trim(), count: n(r.count) })) })).filter((x) => x.units.length),
     } }),
     onSuccess: (r) => { onCreated(r.id); onClose() },
   })
   return (
     <Modal title="Add a property" wide onClose={onClose} footer={<><span className="muted small" style={{ marginRight: 'auto' }}>{total} unit{total === 1 ? '' : 's'} on {floors.length} floor{floors.length === 1 ? '' : 's'}</span><button className="btn primary" disabled={!f.name.trim() || total === 0 || !!problem || create.isPending} onClick={() => create.mutate()}>{create.isPending ? 'Creating…' : 'Create property'}</button></>}>
+      <Field label="Icon and colour"><IconPicker name={f.name} icon={f.icon} color={f.icon_color} onChange={(v) => setF({ ...f, ...v })} /></Field>
       <Field label="Name"><input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="e.g. Pwani Court" autoFocus /></Field>
       <div className="grid2">
         <Field label="Location (town / area)"><input value={f.location} onChange={(e) => setF({ ...f, location: e.target.value })} placeholder="Nyali, Mombasa" /></Field>
