@@ -92,7 +92,7 @@ function AddProperty({ onClose, onCreated }: { onClose: () => void; onCreated: (
                 {rows.length > 1 && <button type="button" className="icon-btn" aria-label="Remove this kind" onClick={() => setFloors((cur) => cur.map((x, k) => (k === fl ? x.filter((_, y) => y !== i) : x)))}>×</button>}
               </div>
             ))}
-            <button type="button" className="link" onClick={() => setFloors((cur) => cur.map((x, k) => (k === fl ? [...x, { type: 'Shop', count: '1' }] : x)))}>+ Add another kind of unit on this floor</button>
+            <button type="button" className="link" onClick={() => setFloors((cur) => cur.map((x, k) => (k === fl ? [...x, { type: 'Shop', count: '1' }] : x)))}>+ Add shops or another kind of unit on this floor</button>
           </div>
         ))}
       </div>

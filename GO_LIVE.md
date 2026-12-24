@@ -44,3 +44,9 @@ Honest status as of this commit. Nothing here has been deployed, and nothing liv
 | 8 | SMS provider (Africa's Talking) account and sender ID; email domain records (SPF, DKIM) | not done |
 | 9 | Data Commissioner (ODPC) registration check; KRA and eTIMS advice; lawyer review of privacy policy, terms and data processing agreement | not done |
 | 10 | First real KSh 1 payment test | not done |
+
+
+## Sign-in methods (email code, SMS code, passkeys)
+- **Passkeys are built** and need no outside service: set `APP_URL` to the exact public address of the web app (for example `https://app.yourdomain.co.ke`). Passkeys are tied to that address; changing the domain later makes existing passkeys stop working. Only ES256 (the default on phones, laptops and security keys) is supported; tested with a software authenticator, **not yet with a real phone or laptop on a real domain**.
+- **Email and SMS sign-in codes are built but switched off in production.** They only work in development, where the code is shown on screen. They turn on when an email provider and an SMS provider are connected (Phase 6); until then nothing is delivered, so the options stay hidden. SMS sign-in also needs the landlord's phone number to be confirmed by RentRoll first.
+- Administrators are excluded from all three: they always sign in at `/admin` with a password and an authenticator code.

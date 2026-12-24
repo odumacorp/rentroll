@@ -55,10 +55,12 @@ portfolioRouter.post('/buildings', wrap((req, res) => {
     const plan = b.layout
       ? [...b.layout].sort((x, y) => x.floor - y.floor).map((f) => ({ floor: f.floor, types: f.units.flatMap((u) => Array.from({ length: u.count }, () => u.type)) }))
       : Array.from({ length: b.floors }, (_, f) => ({ floor: f, types: Array.from({ length: b.per_floor }, () => '1BR') }))
+    let shopN = 0 // shops are numbered S1, S2… across the whole property, like shops added later
     for (const f of plan) {
+      let n = 0
       f.types.forEach((type, i) => {
-        db.prepare('INSERT INTO units (building_id, label, floor, position, type) VALUES (?,?,?,?,?)')
-          .run(bid, `${f.floor === 0 ? 'G' : letters[(f.floor - 1) % letters.length]}${i + 1}`, f.floor, i, type)
+        const label = type.toLowerCase() === 'shop' ? `S${++shopN}` : `${f.floor === 0 ? 'G' : letters[(f.floor - 1) % letters.length]}${++n}`
+        db.prepare('INSERT INTO units (building_id, label, floor, position, type) VALUES (?,?,?,?,?)').run(bid, label, f.floor, i, type)
       })
     }
     return bid

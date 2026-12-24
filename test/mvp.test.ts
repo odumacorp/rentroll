@@ -262,6 +262,7 @@ describe('tenant groups and bulk edit', () => {
     assert.equal(on(1).filter((u: any) => u.type === 'Bedsitter').length, 4); assert.equal(on(1).filter((u: any) => u.type === '1BR').length, 2)
     assert.ok(on(2).every((u: any) => u.type === '2BR'))
     assert.equal(new Set(units.map((u: any) => u.label)).size, 13, 'labels are unique')
+    assert.deepEqual(on(0).filter((u: any) => u.type === 'Shop').map((u: any) => u.label).sort(), ['S1', 'S2', 'S3'], 'shops are numbered S1, S2…')
     // refused: duplicate floor, too many on a floor, nothing on a floor
     assert.equal((await api.call('POST', '/buildings', { name: 'X', layout: [{ floor: 0, units: [{ type: '1BR', count: 2 }] }, { floor: 0, units: [{ type: '1BR', count: 2 }] }] }, { token: A })).status, 400)
     assert.equal((await api.call('POST', '/buildings', { name: 'X', layout: [{ floor: 0, units: [{ type: '1BR', count: 20 }, { type: 'Shop', count: 20 }] }] }, { token: A })).status, 400)

@@ -6,6 +6,7 @@ import { action, pageview } from '../track'
 import { BASE, LOGO, adminUrl, hasAdminSession } from '../route'
 import { DEMO_SITE, LIVE } from '../live'
 import { PricingTable } from './Pricing'
+import { AltMethods, CodePanel, passkeySignIn } from './SignInMethods'
 
 type View = 'landing' | 'login' | 'signup'
 
@@ -101,6 +102,8 @@ export function Landing({ onDone }: { onDone: () => void }) {
   const [terms, setTerms] = useState(false)
   const [err, setErr] = useState<Error | null>(null)
   const [busy, setBusy] = useState(false)
+  const [codeChannel, setCodeChannel] = useState<null | 'email' | 'sms'>(null)
+  const finish = (token: string) => { setToken(token); action('login_success'); onDone() }
   const go = async (path: string, body: object) => {
     setBusy(true); setErr(null)
     try {
@@ -129,7 +132,7 @@ export function Landing({ onDone }: { onDone: () => void }) {
 
   const form = view !== 'landing' && (
     <div className="auth-overlay" onMouseDown={(e) => e.target === e.currentTarget && setView('landing')}>
-      <form className="login-card" onSubmit={(e) => { e.preventDefault(); view === 'login' ? go('/auth/login', { identifier: f.email, password: f.password }) : go('/auth/register', LIVE ? { name: f.name, business: f.business, phone: f.phone, email: f.email, password: f.password, county: f.county || undefined, units: f.units ? Number(f.units) : undefined, accept_terms: terms } : f) }}>
+      {codeChannel ? <CodePanel identifier={f.email} channel={codeChannel} onBack={() => setCodeChannel(null)} onToken={finish} /> : <form className="login-card" onSubmit={(e) => { e.preventDefault(); view === 'login' ? go('/auth/login', { identifier: f.email, password: f.password }) : go('/auth/register', LIVE ? { name: f.name, business: f.business, phone: f.phone, email: f.email, password: f.password, county: f.county || undefined, units: f.units ? Number(f.units) : undefined, accept_terms: terms } : f) }}>
         <button type="button" className="auth-x" aria-label="Close" onClick={() => setView('landing')}>×</button>
         <button type="button" className="logo-btn" aria-label="Back to home" onClick={() => setView('landing')}><img className="oduma-big" src={LOGO} alt="Oduma Corp" width="72" height="72" /></button>
         <h1>{view === 'login' ? 'Welcome back' : 'Create your account'}</h1>
@@ -158,8 +161,9 @@ export function Landing({ onDone }: { onDone: () => void }) {
         <button className="btn primary block" disabled={busy}>{busy ? 'Please wait…' : view === 'login' ? 'Sign in' : 'Create account'}</button>
         {LIVE ? <a className="btn block ghost" href={DEMO_SITE}>Or explore the demo</a> : <button type="button" className="btn block ghost" disabled={busy} onClick={demo}>Or explore the demo account</button>}
         <p className="demo-hint">{view === 'login' ? <>New here? <button type="button" className="link" onClick={() => { setErr(null); setView('signup') }}>Create an account</button></> : <>Already have an account? <button type="button" className="link" onClick={() => { setErr(null); setView('login') }}>Sign in</button></>}</p>
+        {LIVE && view === 'login' && <AltMethods identifier={f.email} busy={busy} onCode={(ch) => { setErr(null); setCodeChannel(ch) }} onPasskey={async () => { setBusy(true); setErr(null); await passkeySignIn(finish, setErr); setBusy(false) }} />}
         {import.meta.env.MODE === 'demo' && <p className="demo-hint">Online preview: everything runs in your browser. Accounts and changes are kept only until you reload.</p>}
-      </form>
+      </form>}
     </div>
   )
 

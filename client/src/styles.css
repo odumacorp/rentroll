@@ -585,3 +585,10 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .fp-row { display: grid; grid-template-columns: 1fr 84px 34px; gap: 8px; margin-bottom: 6px; align-items: center; }
 .fp-row input, .fp-row select { width: 100%; }
 @media (max-width: 480px) { .fp-row { grid-template-columns: 1fr 70px 34px; } }
+
+/* other ways to sign in */
+.alt-methods { margin-top: 12px; }
+.alt-sep { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+.alt-sep::before, .alt-sep::after { content: ""; flex: 1; border-top: 1px solid var(--line); }
+.alt-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin-top: 10px; }
+.alt-row .btn { display: flex; align-items: center; justify-content: center; gap: 6px; }

@@ -1,3 +1,4 @@
+import { SecurityCard } from './SignInMethods'
 import { LIVE } from '../live'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -187,6 +188,8 @@ export function SettingsPage({ onLogout, onPropertyDeleted }: { onLogout: () => 
         <ErrorBox error={delProp.error} />
         <button className="btn ghost danger" onClick={() => confirm(`Delete ${b.name}? This cannot be undone.`) && delProp.mutate()}>Delete {b.name}</button>
       </section>
+
+      {LIVE && <SecurityCard />}
 
       <section className="card">
         <h3>Change password</h3>
