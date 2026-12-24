@@ -84,7 +84,7 @@ async function internal(url: URL, request: Request): Promise<Response> {
   switch (url.pathname) {
     case '/__internal/overview': {
       // counts only: no tenant names, phones or amounts per person
-      const buildings = (db.prepare('SELECT b.id, b.name, b.location, (SELECT COUNT(*) FROM units u WHERE u.building_id = b.id AND u.removed_at IS NULL) units, (SELECT COUNT(*) FROM units u JOIN leases l ON l.unit_id = u.id AND l.active = 1 WHERE u.building_id = b.id AND u.removed_at IS NULL) occupied FROM buildings b ORDER BY b.id').all() as any[])
+      const buildings = (db.prepare('SELECT b.id, b.name, b.location, b.address, b.currency, (SELECT COUNT(DISTINCT u.floor) FROM units u WHERE u.building_id = b.id AND u.removed_at IS NULL) floors, (SELECT COUNT(*) FROM units u WHERE u.building_id = b.id AND u.removed_at IS NULL) units, (SELECT COUNT(*) FROM units u JOIN leases l ON l.unit_id = u.id AND l.active = 1 WHERE u.building_id = b.id AND u.removed_at IS NULL) occupied FROM buildings b ORDER BY b.id').all() as any[]).map((b) => ({ ...b, types: db.prepare('SELECT type, COUNT(*) count FROM units WHERE building_id = ? AND removed_at IS NULL GROUP BY type ORDER BY count DESC').all(b.id) }))
       const n = (sql: string) => (db.prepare(sql).get() as any).n
       return Response.json({ buildings, tenants: n('SELECT COUNT(*) n FROM tenants'), bills: n('SELECT COUNT(*) n FROM bills'), payments: n('SELECT COUNT(*) n FROM payments'), last_activity: (db.prepare('SELECT MAX(created_at) t FROM payments').get() as any).t })
     }

@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { checkPassword, randomHex, sha256 } from './crypto'
+import { statsRoutes } from './stats'
 import { audit, clientIp, fail, limited, now, orgCall, queueMessage, type C } from './lib'
 import { addDays, kes, loadPlans, priceFor, recommend, type Period } from './billing'
 import { applyConfirmedPayment, createInvoice, getPaymentDetails, getSetting, paymentRequestText } from './subscription'
@@ -450,6 +451,31 @@ const unitsOf = async (env: Env, orgId: string) => {
   const r = await orgCall(env, orgId, '/__internal/overview'); return r.ok ? r.json : null
 }
 const activeGrant = (env: Env, orgId: string) => env.CONTROL.prepare('SELECT id, expires_at FROM support_grants WHERE org_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY expires_at DESC LIMIT 1').bind(orgId, now()).first<any>()
+
+statsRoutes(admin, need(...ALL), unitsOf)
+
+/** Every property across every landlord, with its owner. Counts only: no tenant names, phone numbers or amounts. */
+admin.get('/properties', need(...ALL), async (c) => {
+  const orgs = (await c.env.CONTROL.prepare(`SELECT ${orgRow}, o.plan_id, pl.name plan_name ${ownerJoin} LEFT JOIN plans pl ON pl.id = o.plan_id ORDER BY o.created_at DESC LIMIT 300`).all()).results as any[]
+  const apps = new Map(((await c.env.CONTROL.prepare('SELECT org_id, details FROM applications').all()).results as any[]).map((a) => [a.org_id, a.details]))
+  const items: any[] = []
+  await Promise.all(orgs.map(async (o) => {
+    const base = { org_id: o.id, org_name: o.name, org_status: o.status, plan: o.plan_name ?? null, county: o.county, org_created_at: o.created_at, owner_name: o.owner_name, owner_email: o.owner_email, owner_phone: o.owner_phone }
+    const ov = !['pending_verification', 'pending_approval', 'rejected'].includes(o.status) ? await unitsOf(c.env, o.id).catch(() => null) : null
+    if (ov?.buildings?.length) {
+      for (const b of ov.buildings) items.push({ ...base, key: `${o.id}:${b.id}`, source: 'workspace', name: b.name, location: b.location, address: b.address, currency: b.currency, floors: b.floors, units: b.units, occupied: b.occupied, types: b.types })
+      return
+    }
+    let props: any[] = []
+    try { props = JSON.parse(apps.get(o.id) ?? '{}').properties ?? [] } catch { /* ignore */ }
+    props.forEach((p, i) => {
+      const types = Object.entries(p.units ?? {}).filter(([, n]) => Number(n) > 0).map(([type, count]) => ({ type, count: Number(count) }))
+      items.push({ ...base, key: `${o.id}:app${i}`, source: 'application', name: p.name, location: p.area ?? null, address: null, currency: 'KES', floors: null, units: types.reduce((n, t) => n + t.count, 0), occupied: null, types })
+    })
+  }))
+  items.sort((a, b) => String(b.org_created_at).localeCompare(String(a.org_created_at)) || String(a.name).localeCompare(String(b.name)))
+  return c.json({ items })
+})
 
 admin.get('/orgs/:id/overview', need(...ALL), async (c) => {
   const o = await loadOrg(c); if (!o) return fail(c, 404, 'Not found')

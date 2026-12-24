@@ -6,6 +6,7 @@ import { landlord } from './landlord'
 import { mpesa } from './mpesa'
 import { portal } from './portal'
 import { signin, findUserForLogin } from './signin'
+import { track } from './stats'
 import { runRenewals } from './renewals'
 import { checkPassword, hashPassword, isBreached, maskEmail, maskPhone, normalisePhone, otp, randomHex, sha256 } from './crypto'
 import type { Env } from './env'
@@ -32,7 +33,6 @@ app.get('/api/health', async (c) => {
   await c.env.CONTROL.prepare('SELECT 1').first()
   return c.json({ ok: true, environment: c.env.ENVIRONMENT })
 })
-app.post('/api/track', (c) => c.body(null, 204)) // analytics move to the control plane in Phase 4
 
 const PASSWORD = z.string().min(10, 'Use at least 10 characters').max(128)
 app.post('/api/auth/register', async (c) => {
@@ -142,6 +142,7 @@ app.post('/api/auth/password', async (c) => {
   return c.json({ ok: true })
 })
 
+app.route('/api', track) // usage events from the site and app
 app.route('/api', signin) // /auth/methods, sign-in codes and passkeys
 app.route('/api/admin', admin) // must come before the catch-all below
 app.route('/api', landlord)

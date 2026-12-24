@@ -1,7 +1,11 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
+import { LIVE } from '../live'
 import { ErrorBox, Spinner, useToast } from './ui'
+
+// in live mode the same screens read from the Worker's stats endpoints
+const B = LIVE ? '/admin/stats' : '/admin'
 
 interface Totals { visitors: number; sessions: number; pageviews: number; clicks: number; errors: number; signups: number; demos: number; actions: number }
 interface Overview {
@@ -94,7 +98,7 @@ function Donut({ rows, onPick }: { rows: { name: string; n: number }[]; onPick: 
 }
 
 function OverviewTab({ days, go }: { days: number; go: Go }) {
-  const q = useQuery({ queryKey: ['admin', 'overview', days], queryFn: () => api<Overview>(`/admin/overview?days=${days}`), refetchInterval: 15_000 })
+  const q = useQuery({ queryKey: ['admin', 'overview', days], queryFn: () => api<Overview>(`${B}/overview?days=${days}`), refetchInterval: 15_000 })
   if (q.isLoading) return <Spinner />
   if (q.error) return <ErrorBox error={q.error} />
   const d = q.data!, s = d.series
@@ -142,10 +146,10 @@ function OverviewTab({ days, go }: { days: number; go: Go }) {
 const SOURCES = ['facebook', 'instagram', 'whatsapp', 'x', 'linkedin', 'tiktok', 'youtube', 'email', 'sms', 'flyer-qr', 'other']
 function CampaignsTab() {
   const qc = useQueryClient(), toast = useToast()
-  const q = useQuery({ queryKey: ['admin', 'links'], queryFn: () => api<any[]>('/admin/links'), refetchInterval: 20_000 })
+  const q = useQuery({ queryKey: ['admin', 'links'], queryFn: () => api<any[]>(`${B}/links`), refetchInterval: 20_000 })
   const [f, setF] = useState({ label: '', source: 'facebook', medium: 'social' })
-  const create = useMutation({ mutationFn: () => api('/admin/links', { body: f }), onSuccess: () => { setF({ ...f, label: '' }); qc.invalidateQueries({ queryKey: ['admin', 'links'] }); toast('Tracked link created') } })
-  const del = useMutation({ mutationFn: (id: number) => api(`/admin/links/${id}`, { method: 'DELETE' }), onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'links'] }) })
+  const create = useMutation({ mutationFn: () => api(`${B}/links`, { body: f }), onSuccess: () => { setF({ ...f, label: '' }); qc.invalidateQueries({ queryKey: ['admin', 'links'] }); toast('Tracked link created') } })
+  const del = useMutation({ mutationFn: (id: number) => api(`${B}/links/${id}`, { method: 'DELETE' }), onSuccess: () => qc.invalidateQueries({ queryKey: ['admin', 'links'] }) })
   const url = (l: any) => `${location.origin}${import.meta.env.BASE_URL}?c=${l.code}&utm_source=${encodeURIComponent(l.source)}${l.medium ? `&utm_medium=${encodeURIComponent(l.medium)}` : ''}`
   const copy = async (l: any) => { try { await navigator.clipboard.writeText(url(l)); toast('Link copied') } catch { prompt('Copy this link', url(l)) } }
   return (
@@ -182,7 +186,7 @@ function CampaignsTab() {
 }
 
 function ErrorsTab({ days }: { days: number }) {
-  const q = useQuery({ queryKey: ['admin', 'errors', days], queryFn: () => api<any[]>(`/admin/errors?days=${days}`), refetchInterval: 20_000 })
+  const q = useQuery({ queryKey: ['admin', 'errors', days], queryFn: () => api<any[]>(`${B}/errors?days=${days}`), refetchInterval: 20_000 })
   const [open, setOpen] = useState<string | null>(null)
   if (q.isLoading) return <Spinner />
   return (
@@ -210,7 +214,7 @@ function ErrorsTab({ days }: { days: number }) {
 function ActivityTab({ focus, clear }: { focus: Focus; clear: () => void }) {
   const [type, setType] = useState(focus.type ?? '')
   const [text, setText] = useState(focus.text ?? '')
-  const q = useQuery({ queryKey: ['admin', 'events', type], queryFn: () => api<any[]>(`/admin/events?type=${type}`), refetchInterval: 5_000 })
+  const q = useQuery({ queryKey: ['admin', 'events', type], queryFn: () => api<any[]>(`${B}/events?type=${type}`), refetchInterval: 5_000 })
   const needle = text.trim().toLowerCase()
   const rows = (q.data ?? []).filter((e) => !needle || [e.name, e.source, e.campaign, e.device, e.browser, e.path].some((v) => String(v ?? '').toLowerCase().includes(needle)))
   return (
@@ -264,22 +268,22 @@ function LandlordsTab() {
   )
 }
 
-export function AdminPage() {
+export function AdminPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [sub, setSub] = useState<Sub>('overview')
   const [days, setDays] = useState(7)
   const [focus, setFocus] = useState<Focus>({})
   const go: Go = (to, f) => { setFocus(f ?? {}); setSub(to); window.scrollTo({ top: 0, behavior: 'smooth' }) }
   const qc = useQueryClient()
-  const live = useQuery({ queryKey: ['admin', 'overview', days], queryFn: () => api<Overview>(`/admin/overview?days=${days}`), refetchInterval: 15_000 })
+  const live = useQuery({ queryKey: ['admin', 'overview', days], queryFn: () => api<Overview>(`${B}/overview?days=${days}`), refetchInterval: 15_000 })
   return (
-    <div className="page admin">
+    <div className={embedded ? 'admin stats-embedded' : 'page admin'}>
       <div className="page-head">
-        <div><h1>Admin dashboard</h1><p className="muted">Usage, campaigns and bugs for RentRoll · Oduma Corp</p></div>
+        <div>{embedded ? <h2 style={{ margin: 0 }}>Usage statistics</h2> : <h1>Admin dashboard</h1>}<p className="muted">Visitors, sign-ups, campaigns and bugs for RentRoll · Oduma Corp. Every admin sees the same numbers.</p></div>
         <div className="row"><span className="live-pill"><i className="live-dot" />{live.data?.live ?? 0} live now</span>
           <div className="seg" role="group" aria-label="Date range">{RANGES.map(([d, l]) => <button key={d} className={days === d ? 'on' : ''} onClick={() => setDays(d)}>{l}</button>)}</div>
           <button className="btn" onClick={() => qc.invalidateQueries({ queryKey: ['admin'] })}>Refresh</button></div>
       </div>
-      <nav className="a-tabs a-bottom" aria-label="Admin sections">{([['overview', 'Overview'], ['landlords', 'Landlords & properties'], ['campaigns', 'Campaign links'], ['errors', `Bugs${live.data?.cur.errors ? ` (${live.data.cur.errors})` : ''}`], ['activity', 'Live activity']] as [Sub, string][]).map(([k, l]) => <button key={k} className={sub === k ? 'on' : ''} onClick={() => go(k)}>{l}</button>)}</nav>
+      <nav className={embedded ? 'seg wide' : 'a-tabs a-bottom'} aria-label="Statistics sections">{([['overview', 'Overview'], ...(embedded ? [] : [['landlords', 'Landlords & properties']]), ['campaigns', 'Campaign links'], ['errors', `Bugs${live.data?.cur.errors ? ` (${live.data.cur.errors})` : ''}`], ['activity', 'Live activity']] as [Sub, string][]).map(([k, l]) => <button key={k} className={sub === k ? 'on' : ''} onClick={() => go(k)}>{l}</button>)}</nav>
       {sub === 'overview' && <OverviewTab days={days} go={go} />}
       {sub === 'landlords' && <LandlordsTab />}
       {sub === 'campaigns' && <CampaignsTab />}

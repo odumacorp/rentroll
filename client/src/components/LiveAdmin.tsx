@@ -4,6 +4,8 @@ import { api, setToken } from '../api'
 import { BASE, LOGO } from '../route'
 import { ErrorBox, Field, Modal, Spinner, useToast } from './ui'
 import { QrCode } from './QrCode'
+import { AdminProperties } from './AdminProperties'
+import { AdminPage as StatsPage } from './Admin'
 
 export interface AdminMe { id: string; name: string; email: string; role: 'super_admin' | 'finance' | 'support' }
 
@@ -66,12 +68,13 @@ interface OrgRow {
   trial_ends_at: string | null; info_requested: string | null; props?: { count: number; units: number; source: 'workspace' | 'application' } | null
   owner_name: string; owner_email: string; owner_phone: string | null; email_verified: number; phone_verified: number
 }
-type Tab = 'applications' | 'payments' | 'accounts' | 'settings' | 'audit'
+type Tab = 'applications' | 'payments' | 'accounts' | 'properties' | 'stats' | 'settings' | 'audit'
 const when = (s: string) => new Date(s).toLocaleString('en-KE', { timeZone: 'Africa/Nairobi', dateStyle: 'medium', timeStyle: 'short' })
 const STATUS_LABEL: Record<string, string> = { pending_verification: 'Verifying', pending_approval: 'Waiting for approval', awaiting_payment: 'Awaiting payment', trial: 'Trial', active: 'Active', past_due: 'Past due', read_only: 'Read-only', rejected: 'Rejected', suspended: 'Suspended', closed: 'Closed' }
 
 export function LiveAdminPage({ me }: { me: AdminMe }) {
   const [tab, setTab] = useState<Tab>('applications')
+  const [acct, setAcct] = useState<string | null>(null) // an account opened from the Properties tab
   const ov = useQuery({ queryKey: ['a-overview'], queryFn: () => api<{ counts: Record<string, number>; pending_approvals: number; signups_7d: number; messages_not_sent: number; messages_failed: number; payments_to_confirm: number }>('/admin/overview'), refetchInterval: 30_000 })
   const c = ov.data?.counts ?? {}
   return (
@@ -84,7 +87,7 @@ export function LiveAdminPage({ me }: { me: AdminMe }) {
       </div>
       {!!ov.data?.messages_not_sent && <p className="muted small">{ov.data.messages_not_sent} message{ov.data.messages_not_sent === 1 ? '' : 's'} queued but not sent: no SMS or email provider is connected yet.</p>}
       <div className="seg a-bottom" role="tablist" style={{ marginBottom: 12 }}>
-        {(['applications', 'payments', 'accounts', 'settings', 'audit'] as Tab[]).filter((t) => (t === 'audit' ? me.role === 'super_admin' : t === 'payments' || t === 'settings' ? ['super_admin', 'finance'].includes(me.role) : true)).map((t) => (
+        {(['applications', 'payments', 'accounts', 'properties', 'stats', 'settings', 'audit'] as Tab[]).filter((t) => (t === 'audit' ? me.role === 'super_admin' : t === 'payments' || t === 'settings' ? ['super_admin', 'finance'].includes(me.role) : true)).map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'applications' ? `Applications${ov.data?.pending_approvals ? ` (${ov.data.pending_approvals})` : ''}` : t === 'payments' ? `Payments to confirm${ov.data?.payments_to_confirm ? ` (${ov.data.payments_to_confirm})` : ''}` : t[0].toUpperCase() + t.slice(1)}</button>
         ))}
       </div>
@@ -92,6 +95,9 @@ export function LiveAdminPage({ me }: { me: AdminMe }) {
       {tab === 'payments' && <Payments />}
       {tab === 'settings' && <AdminSettings me={me} />}
       {tab === 'accounts' && <Accounts me={me} />}
+      {tab === 'properties' && <AdminProperties statusLabel={STATUS_LABEL} onOpenAccount={(id) => setAcct(id)} />}
+      {tab === 'stats' && <StatsPage embedded />}
+      {acct && <AccountModal id={acct} me={me} onClose={() => setAcct(null)} />}
       {tab === 'audit' && <Audit />}
     </div>
   )

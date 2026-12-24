@@ -336,6 +336,16 @@ describe('support tools', () => {
     assert.ok(!JSON.stringify(o.body).includes('phone') || !/07\d{8}/.test(JSON.stringify(o.body.properties)))
     assert.equal(o.body.can.bill, false); assert.equal((await call('GET', `/admin/orgs/${id}/overview`, undefined, FIN)).body.can.bill, true)
   })
+  test('the properties list shows every landlord\'s properties with owner details, and no tenant data', async () => {
+    const r = await call('GET', '/admin/properties', undefined, SUP); assert.equal(r.status, 200, JSON.stringify(r.body))
+    const mine = r.body.items.find((x: any) => x.org_id === id && x.source === 'workspace')
+    assert.ok(mine, 'the approved landlord\'s property is listed')
+    assert.equal(mine.units, 3); assert.equal(mine.owner_email, l.email); assert.ok(mine.owner_name && mine.org_status && Array.isArray(mine.types))
+    assert.ok(r.body.items.some((x: any) => x.source === 'application'), 'properties from pending applications are listed and marked as applied for')
+    assert.ok(!/"(tenant|tenants|payments|bills)"/.test(JSON.stringify(r.body.items[0])), 'counts only')
+    assert.equal((await call('GET', '/admin/properties')).status, 401)
+    assert.equal((await call('GET', '/admin/properties', undefined, l.token)).status, 401, 'landlords cannot read it')
+  })
   test('logs show the account trail, messages (masked) and requests', async () => {
     const r = await call('GET', `/admin/orgs/${id}/logs`, undefined, SUP); assert.equal(r.status, 200)
     assert.ok(r.body.audit.some((a: any) => a.action === 'application.approved'))
@@ -368,5 +378,32 @@ describe('support tools', () => {
     assert.ok(log.some((a: any) => a.action === 'support.session_opened')); assert.ok(log.some((a: any) => a.action === 'support.change' && JSON.parse(a.detail).path === '/units'))
     assert.equal((await call('DELETE', '/support-access', undefined, l.token)).status, 200)
     assert.equal((await call('GET', '/building', undefined, T)).status, 401) // the session dies with the grant
+  })
+})
+
+describe('usage statistics (every admin sees the same numbers)', () => {
+  const batch = (visitor: string, events: object[], extra: object = {}) => ({ visitor, session: visitor + 's1', device: 'mobile', browser: 'chrome', source: 'whatsapp', events, ...extra })
+  test('the site and app report usage without any login; junk is ignored', async () => {
+    assert.equal((await call('POST', '/track', batch('visitorAAAA', [{ type: 'pageview', name: 'landing' }, { type: 'action', name: 'signup_open' }, { type: 'action', name: 'signup_success' }, { type: 'click', name: 'Pricing' }], { campaign: 'abc123' }))).status, 204)
+    assert.equal((await call('POST', '/track', batch('visitorBBBB', [{ type: 'pageview', name: 'landing' }, { type: 'error', name: 'TypeError', props: { message: 'x is undefined' } }]))).status, 204)
+    assert.equal((await call('POST', '/track', { visitor: 'x', events: [] })).status, 204, 'invalid batches are dropped quietly')
+    assert.equal((await env.CONTROL.prepare('SELECT COUNT(*) n FROM events').first() as any).n, 6)
+  })
+  test('overview, bugs, activity and campaign links work for every admin role and are closed to everyone else', async () => {
+    for (const t of [S, SUP, FIN]) {
+      const o = await call('GET', '/admin/stats/overview?days=7', undefined, t); assert.equal(o.status, 200, JSON.stringify(o.body))
+      assert.equal(o.body.cur.visitors, 2); assert.equal(o.body.cur.signups, 1); assert.equal(o.body.cur.errors, 1)
+      assert.equal(o.body.funnel[0].n, 2); assert.ok(o.body.sources.some((x: any) => x.name === 'whatsapp' && x.visitors === 2))
+      assert.ok(o.body.usage.landlords >= 1 && typeof o.body.usage.units === 'number'); assert.equal(o.body.series.length, 7)
+    }
+    assert.equal((await call('GET', '/admin/stats/errors?days=7', undefined, SUP)).body[0].name, 'TypeError')
+    assert.equal((await call('GET', '/admin/stats/events?type=pageview', undefined, FIN)).body.length, 2)
+    assert.ok((await call('GET', '/admin/stats/events', undefined, S)).body.every((e: any) => e.visitor.length <= 5), 'visitor ids are shortened')
+    const made = await call('POST', '/admin/stats/links', { label: 'WhatsApp group', source: 'WhatsApp', medium: 'chat' }, SUP); assert.equal(made.status, 200)
+    assert.equal((await call('POST', '/admin/stats/links', { label: 'x', source: '<script>' }, SUP)).status, 400)
+    assert.equal((await call('GET', '/admin/stats/links', undefined, FIN)).body[0].source, 'whatsapp')
+    assert.equal((await call('DELETE', `/admin/stats/links/${(await call('GET', '/admin/stats/links', undefined, S)).body[0].id}`, undefined, S)).status, 200)
+    assert.equal((await call('GET', '/admin/stats/overview')).status, 401)
+    assert.equal((await call('GET', '/admin/stats/overview', undefined, (await applicant('97')).token)).status, 401, 'landlords cannot read it')
   })
 })
