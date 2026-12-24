@@ -185,13 +185,21 @@ describe('payments and unit colour', () => {
     d = (await api.call('GET', `/units/${u.id}`, undefined, { token: A })).body
     assert.equal(d.summary.credit, 0); assert.equal(d.summary.balance, 1500)
   })
-  test('partial payment on a not-yet-due bill is yellow; removing a payment restores the balance', async () => {
+  test('partial payment on a not-yet-due bill is yellow; reversing a payment restores the balance and keeps the record', async () => {
     const u = await unitByLabel('A2')
     const before = u.balance
     const p = await api.call('POST', '/payments', { unit_id: u.id, amount: 500, method: 'cash' }, { token: A }); ok(p)
     assert.equal((await unitByLabel('A2')).status, 'occupied_billed')
-    ok(await api.call('DELETE', `/payments/${p.body.ids[0]}`, undefined, { token: A }))
+    assert.equal((await api.call('DELETE', `/payments/${p.body.ids[0]}`, undefined, { token: A })).status, 410, 'payments are never deleted')
+    assert.equal((await api.call('POST', `/payments/${p.body.ids[0]}/reverse`, { reason: '' }, { token: A })).status, 400, 'a reason is required')
+    assert.equal((await api.call('POST', `/payments/${p.body.ids[0]}/reverse`, { reason: 'wrong unit' }, { token: B })).status, 404, "another landlord cannot reverse it")
+    const rev = await api.call('POST', `/payments/${p.body.ids[0]}/reverse`, { reason: 'entered on the wrong unit' }, { token: A }); ok(rev)
     assert.equal((await unitByLabel('A2')).balance, before)
+    assert.equal((await api.call('POST', `/payments/${p.body.ids[0]}/reverse`, { reason: 'again' }, { token: A })).status, 409, 'only once')
+    assert.equal((await api.call('POST', `/payments/${rev.body.ids[0]}/reverse`, { reason: 'undo the undo' }, { token: A })).status, 409, 'a reversal is final')
+    const pays = (await api.call('GET', `/units/${u.id}`, undefined, { token: A })).body.payments
+    assert.ok(pays.some((x: any) => x.id === p.body.ids[0] && x.amount === 500), 'the original stays on record')
+    assert.ok(pays.some((x: any) => x.reversal_of === p.body.ids[0] && x.amount === -500), 'with a linked negative entry')
   })
 })
 

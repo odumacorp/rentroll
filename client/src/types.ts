@@ -41,7 +41,7 @@ export interface Bill {
 }
 export interface Payment {
   id: number; unit_id: number; bill_id: number | null; amount: number; method: 'mpesa' | 'cash' | 'bank' | 'deposit'
-  reference: string | null; paid_at: string; note: string | null; period?: string | null
+  reference: string | null; paid_at: string; note: string | null; period?: string | null; reversal_of?: number | null
 }
 export interface Photo { id: number; url: string; caption: string | null; is_cover: number }
 export interface UnitRow {

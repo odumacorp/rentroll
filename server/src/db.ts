@@ -191,6 +191,8 @@ CREATE TABLE IF NOT EXISTS campaign_links (
 // light migrations for databases created before these columns existed
 const cols = (t: string) => (db.prepare(`PRAGMA table_info(${t})`).all() as any[]).map((c) => c.name)
 if (!cols('buildings').includes('design')) db.exec('ALTER TABLE buildings ADD COLUMN design TEXT')
+if (!cols('payments').includes('reversal_of')) db.exec('ALTER TABLE payments ADD COLUMN reversal_of INTEGER REFERENCES payments(id)')
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS payments_one_reversal ON payments(reversal_of) WHERE reversal_of IS NOT NULL') // a payment can be reversed once
 if (!cols('buildings').includes('icon')) db.exec('ALTER TABLE buildings ADD COLUMN icon TEXT')
 if (!cols('buildings').includes('icon_color')) db.exec('ALTER TABLE buildings ADD COLUMN icon_color TEXT')
 if (!cols('buildings').includes('location')) db.exec('ALTER TABLE buildings ADD COLUMN location TEXT')

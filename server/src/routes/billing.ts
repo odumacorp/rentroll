@@ -194,15 +194,29 @@ billingRouter.post('/payments', wrap((req, res) => {
   res.json({ ids })
 }))
 
-billingRouter.delete('/payments/:id', wrap((req, res) => {
+// A payment is never edited or deleted. Mistakes are corrected with a reversal: a new entry of the same amount, negative,
+// linked to the original, so the history stays complete and every total nets out.
+billingRouter.delete('/payments/:id', wrap(() => { throw new HttpError(410, 'Payments are never deleted. Reverse the payment instead, with a reason.') }))
+billingRouter.post('/payments/:id/reverse', wrap((req, res) => {
+  const { reason } = z.object({ reason: z.string().trim().min(3, 'Say why the payment is being reversed').max(200) }).parse(req.body)
   const p = db.prepare('SELECT p.*, u.removed_at FROM payments p JOIN units u ON u.id = p.unit_id WHERE p.id = ? AND u.building_id = ?').get(Number(req.params.id), req.auth.buildingId) as any
   if (!p) throw new HttpError(404, 'Payment not found')
   if (p.removed_at) throw new HttpError(409, 'This unit was deleted. Its records are kept as they are.')
-  if (p.reference) {
-    const base = String(p.reference).split('#')[0]
-    db.prepare("DELETE FROM payments WHERE unit_id = ? AND (reference = ? OR reference LIKE ?)").run(p.unit_id, base, base + '#%')
-  } else db.prepare('DELETE FROM payments WHERE id = ?').run(p.id)
-  res.json({ ok: true })
+  if (p.reversal_of || p.amount <= 0) throw new HttpError(409, 'A reversal cannot itself be reversed')
+  // one M-Pesa/bank payment can be split over several bills (same code, #2, #3): reverse the whole receipt
+  const group = p.reference
+    ? db.prepare('SELECT * FROM payments WHERE unit_id = ? AND (reference = ? OR reference LIKE ?) AND reversal_of IS NULL AND amount > 0').all(p.unit_id, String(p.reference).split('#')[0], String(p.reference).split('#')[0] + '#%') as any[]
+    : [p]
+  const ids = tx(() => {
+    const out: number[] = []
+    for (const g of group) {
+      if (db.prepare('SELECT 1 FROM payments WHERE reversal_of = ?').get(g.id)) throw new HttpError(409, 'This payment was already reversed')
+      out.push(Number(db.prepare('INSERT INTO payments (unit_id, lease_id, bill_id, amount, method, reference, paid_at, note, reversal_of) VALUES (?,?,?,?,?,?,?,?,?)')
+        .run(g.unit_id, g.lease_id, g.bill_id, -g.amount, g.method, null, todayStr(), `Reversal of payment #${g.id}: ${reason}`, g.id).lastInsertRowid))
+    }
+    return out
+  })
+  res.json({ ok: true, ids })
 }))
 
 // ---------- M-Pesa (Daraja) ----------

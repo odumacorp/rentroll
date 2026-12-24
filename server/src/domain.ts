@@ -210,7 +210,8 @@ export function applyPayment(p: PaymentInput): number[] {
 
 /** Move unallocated credit onto the oldest open bills (call after issuing new bills). */
 export function absorbCredit(unitId: number) {
-  const credits = db.prepare('SELECT * FROM payments WHERE unit_id = ? AND bill_id IS NULL ORDER BY id').all(unitId) as any[]
+  // reversed payments and the reversal entries themselves are never moved onto bills
+  const credits = db.prepare('SELECT * FROM payments p WHERE p.unit_id = ? AND p.bill_id IS NULL AND p.amount > 0 AND p.reversal_of IS NULL AND NOT EXISTS (SELECT 1 FROM payments r WHERE r.reversal_of = p.id) ORDER BY p.id').all(unitId) as any[]
   for (const c of credits) {
     let left = c.amount as number
     for (const b of billsForUnit(unitId).filter((x) => x.balance > 0).sort((a, b) => a.due_date.localeCompare(b.due_date))) {

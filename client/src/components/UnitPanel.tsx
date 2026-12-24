@@ -5,7 +5,7 @@ import type { Bill, BillItem, BuildingResponse, Payment, UnitDetail } from '../t
 import { BILL_LABEL, STATUS_COLOR, STATUS_LABEL, fmtDate, floorName, money, periodLabel } from '../util'
 import { IssueBillModal, PaymentModal } from './BillForms'
 import { AssignTenantModal, EditTenancyModal, EditUnitModal, MoveOutModal, TransferModal } from './UnitForms'
-import { Chip, ErrorBox, Spinner, useToast } from './ui'
+import { Chip, ErrorBox, Field, Modal, Spinner, useToast } from './ui'
 
 const BILL_COLOR = { paid: '#16a34a', partial: '#f59e0b', unpaid: '#eab308', overdue: '#dc2626' } as const
 type ModalKind = null | 'bill' | 'payment' | 'assign' | 'moveout' | 'transfer' | 'edit-tenancy' | 'edit-unit'
@@ -83,7 +83,9 @@ export function UnitPanel({ unitId, onClose, onOpen }: { unitId: number; onClose
   const [modal, setModal] = useState<ModalKind>(null)
   const [payBill, setPayBill] = useState<number | null>(null)
   const [tab, setTab] = useState<'bills' | 'payments'>('bills')
-  const delPay = useMutation({ mutationFn: (id: number) => api(`/payments/${id}`, { method: 'DELETE' }), onSuccess: () => { qc.invalidateQueries(); toast('Payment removed') } })
+  const [reversing, setReversing] = useState<number | null>(null)
+  const [why, setWhy] = useState('')
+  const reverse = useMutation({ mutationFn: (id: number) => api(`/payments/${id}/reverse`, { body: { reason: why } }), onSuccess: () => { qc.invalidateQueries(); setReversing(null); setWhy(''); toast('Payment reversed. The record is kept.') }, onError: (e: Error) => toast(e.message, 'err') })
   const delUnit = useMutation({
     mutationFn: () => api(`/units/${unitId}`, { method: 'DELETE' }),
     onSuccess: () => { toast('Unit deleted'); onClose(); qc.removeQueries({ queryKey: ['unit', unitId] }); qc.invalidateQueries() },
@@ -157,7 +159,7 @@ export function UnitPanel({ unitId, onClose, onOpen }: { unitId: number; onClose
               <ul className="pays">{d.payments.map((p) => (
                 <li key={p.id}>
                   <span><b>{money(p.amount, cur)}</b><small>{fmtDate(p.paid_at)} · {p.method === 'mpesa' ? 'M-Pesa' : p.method === 'deposit' ? 'Deposit' : p.method}{p.reference ? ` · ${p.reference.split('#')[0]}` : ''}{p.period ? ` · ${periodLabel(p.period)}` : p.bill_id ? '' : ' · credit'}</small></span>
-                  <button className="link danger" onClick={() => confirm('Remove this payment? Use only to correct a mistake.') && delPay.mutate(p.id)}>Remove</button>
+                  {p.reversal_of ? <small className="muted">Reversal</small> : d.payments.some((x) => x.reversal_of === p.id) ? <small className="muted">Reversed</small> : p.amount > 0 && <button className="link danger" onClick={() => { setWhy(''); setReversing(p.id) }}>Reverse</button>}
                 </li>))}</ul>
             ) : <p className="muted">No payments yet.</p>}
           </section>
@@ -174,6 +176,12 @@ export function UnitPanel({ unitId, onClose, onOpen }: { unitId: number; onClose
             </section>
           )}
         </div>
+      )}
+      {reversing !== null && (
+        <Modal title="Reverse this payment" onClose={() => setReversing(null)} footer={<button className="btn primary" disabled={why.trim().length < 3 || reverse.isPending} onClick={() => reverse.mutate(reversing)}>{reverse.isPending ? 'Reversing…' : 'Reverse payment'}</button>}>
+          <p className="muted small">The payment is not deleted. A matching negative entry is added to the record, the bill becomes unpaid again, and the totals update. Use this to correct a mistake.</p>
+          <Field label="Why is it being reversed?"><input value={why} onChange={(e) => setWhy(e.target.value)} placeholder="e.g. entered on the wrong unit" autoFocus /></Field>
+        </Modal>
       )}
       {d && modal === 'bill' && <IssueBillModal unitId={d.unit.id} unitLabel={d.unit.label} onClose={() => setModal(null)} />}
       {d && modal === 'payment' && <PaymentModal unitId={d.unit.id} unitLabel={d.unit.label} bills={d.bills} defaultBillId={payBill} tenantPhone={d.tenant?.phone ?? null} daraja={!!building?.config.daraja} onClose={() => setModal(null)} />}
