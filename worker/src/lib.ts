@@ -16,9 +16,10 @@ export async function audit(env: Env, a: { actor?: string | null; role?: string 
 
 /** Fixed-window limiter in D1. Returns true when the caller is over the limit. */
 export async function limited(env: Env, key: string, max: number, windowSec: number): Promise<boolean> {
-  const w = Math.floor(Date.now() / 1000 / windowSec)
+  const nowSec = Math.floor(Date.now() / 1000)
+  const w = Math.floor(nowSec / windowSec) * windowSec // the window's start in epoch seconds, so every limiter's rows share one scale
   const r = await env.CONTROL.prepare('INSERT INTO rate_limits (key, window_start, count) VALUES (?,?,1) ON CONFLICT(key, window_start) DO UPDATE SET count = count + 1 RETURNING count').bind(key, w).first<{ count: number }>()
-  if (Math.random() < 0.02) await env.CONTROL.prepare('DELETE FROM rate_limits WHERE window_start < ?').bind(w - 2).run()
+  if (Math.random() < 0.02) await env.CONTROL.prepare('DELETE FROM rate_limits WHERE window_start < ?').bind(nowSec - 2 * 86400).run() // only rows older than two days
   return (r?.count ?? 1) > max
 }
 export const clientIp = (c: C) => c.req.header('cf-connecting-ip') ?? 'local'

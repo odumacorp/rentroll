@@ -5,6 +5,7 @@ import { admin } from './admin'
 import { landlord } from './landlord'
 import { mpesa } from './mpesa'
 import { portal } from './portal'
+import { signin, findUserForLogin } from './signin'
 import { runRenewals } from './renewals'
 import { checkPassword, hashPassword, isBreached, maskEmail, maskPhone, normalisePhone, otp, randomHex, sha256 } from './crypto'
 import type { Env } from './env'
@@ -67,15 +68,6 @@ app.post('/api/auth/register', async (c) => {
 })
 
 /** Sign in with an email, a phone number, or the business name. A name must match exactly one account; otherwise use email or phone. */
-async function findUserForLogin(env: Env, id: string): Promise<{ id: string; password_hash: string } | null> {
-  const q = id.trim()
-  if (q.includes('@')) return env.CONTROL.prepare('SELECT id, password_hash FROM users WHERE email = ?').bind(q.toLowerCase()).first<any>()
-  if (/^[\d\s+()-]{7,}$/.test(q)) {
-    try { return await env.CONTROL.prepare('SELECT id, password_hash FROM users WHERE phone = ?').bind(normalisePhone(q)).first<any>() } catch { return null }
-  }
-  const rows = (await env.CONTROL.prepare("SELECT DISTINCT u.id, u.password_hash FROM orgs o JOIN memberships m ON m.org_id = o.id AND m.role = 'owner' JOIN users u ON u.id = m.user_id WHERE lower(o.name) = lower(?) OR o.slug = lower(?) LIMIT 2").bind(q, q).all<any>()).results
-  return rows.length === 1 ? rows[0] : null // two businesses with the same name: refuse rather than guess
-}
 app.post('/api/auth/login', async (c) => {
   const b = z.object({ identifier: z.string().trim().min(2).max(120).optional(), email: z.string().trim().max(120).optional(), password: z.string().min(1).max(128) }).safeParse(await c.req.json().catch(() => ({})))
   const ident = (b.success && (b.data.identifier ?? b.data.email)) || ''
@@ -150,6 +142,7 @@ app.post('/api/auth/password', async (c) => {
   return c.json({ ok: true })
 })
 
+app.route('/api', signin) // /auth/methods, sign-in codes and passkeys
 app.route('/api/admin', admin) // must come before the catch-all below
 app.route('/api', landlord)
 app.route('/api/mpesa', mpesa)
