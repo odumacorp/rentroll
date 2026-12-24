@@ -7,13 +7,14 @@ import { Landing } from './components/Landing'
 import { pageview } from './track'
 import { BillsPage, SettingsPage, signOut } from './components/Pages'
 import { PropertiesPage } from './components/Properties'
+import { PlansPage } from './components/Plans'
 import { TenantsPage } from './components/Tenants'
 import { UnitPanel } from './components/UnitPanel'
 import { BlockedScreen, StatusBanner, VerifyScreen, type LiveMe } from './components/LiveStatus'
 import { LIVE } from './live'
 
-type Tab = 'home' | 'bills' | 'tenants' | 'properties' | 'settings'
-const TABS: [Tab, string, string][] = [['home', 'Building', '▦'], ['bills', 'Bills', '🧾'], ['tenants', 'Tenants', '👥'], ['properties', 'Properties', '🏢'], ['settings', 'Settings', '⚙']]
+type Tab = 'home' | 'bills' | 'tenants' | 'properties' | 'plans' | 'settings'
+const TABS: [Tab, string, string][] = [['home', 'Building', '▦'], ['bills', 'Bills', '🧾'], ['tenants', 'Tenants', '👥'], ['properties', 'Properties', '🏢'], ['plans', 'Plans', '💳'], ['settings', 'Settings', '⚙']]
 
 export default function App() {
   const qc = useQueryClient()
@@ -77,6 +78,7 @@ export default function App() {
         {tab === 'bills' && <BillsPage onOpenUnit={openUnit} />}
         {tab === 'tenants' && <TenantsPage onOpenUnit={openUnit} />}
         {tab === 'properties' && <PropertiesPage onSwitch={switchTo} />}
+        {tab === 'plans' && <PlansPage />}
         {tab === 'settings' && <SettingsPage onLogout={signOut} onPropertyDeleted={() => { const other = props.data?.buildings.find((x) => String(x.id) !== bid); qc.invalidateQueries({ queryKey: ['buildings'] }); if (other) switchTo(other.id) }} />}
       </main>
       {unitId !== null && (

@@ -5,6 +5,7 @@ import { ErrorBox } from './ui'
 import { action, pageview } from '../track'
 import { BASE, LOGO, adminUrl, hasAdminSession } from '../route'
 import { DEMO_SITE, LIVE } from '../live'
+import { PricingTable } from './Pricing'
 
 type View = 'landing' | 'login' | 'signup'
 
@@ -155,7 +156,7 @@ export function Landing({ onDone }: { onDone: () => void }) {
     <div className="landing">
       <header className="l-nav">
         <a className="brand brand-link" href={BASE} aria-label="RentRoll home" onClick={(e) => { e.preventDefault(); setView('landing'); window.scrollTo({ top: 0, behavior: 'smooth' }) }}><img className="oduma-mark" src={LOGO} alt="Oduma Corp" width="38" height="38" /><b>RentRoll</b><small>by Oduma Corp</small></a>
-        <nav>{hasAdminSession() && <a className="btn primary" href={adminUrl}>← Back to admin dashboard</a>}<a href="#features">Features</a><a href="#how">How it works</a><button className="btn ghost light" onClick={() => open('login')}>Sign in</button><button className="btn primary" onClick={() => open('signup')}>Sign up</button></nav>
+        <nav>{hasAdminSession() && <a className="btn primary" href={adminUrl}>← Back to admin dashboard</a>}<a href="#features">Features</a><a href="#how">How it works</a><a href="#pricing">Pricing</a><button className="btn ghost light" onClick={() => open('login')}>Sign in</button><button className="btn primary" onClick={() => open('signup')}>Sign up</button></nav>
       </header>
 
       <section className="l-hero">
@@ -187,6 +188,13 @@ export function Landing({ onDone }: { onDone: () => void }) {
           <li><b>3</b><h3>Bill, remind, relax</h3><p>Generate the month, send notices, record payments.</p></li>
         </ol>
         <div className="cta center"><button className="btn primary lg" onClick={() => open('signup')}>Get started</button><button className="btn lg" disabled={busy} onClick={demo}>Explore the demo</button></div>
+      </section>
+
+      <section id="pricing" className="l-section">
+        <h2>Simple pricing</h2>
+        <p className="l-sub">Start free with up to 3 units. Pay by M-Pesa. No card needed.</p>
+        <PricingTable />
+        <div className="cta center"><button className="btn primary lg" onClick={() => open('signup')}>{LIVE ? 'Apply for my app' : 'Get started'}</button></div>
       </section>
 
       {!IN_APP && <GetTheApp />}

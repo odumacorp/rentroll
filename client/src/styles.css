@@ -469,3 +469,19 @@ input[aria-invalid="true"] { border-color: var(--red); }
   .rose button b { transform: none; }
   .rose i { transform: rotate(var(--heading)); transform-origin: 50% 100%; }
 }
+
+.l-sub { color: #94a3b8; margin: -16px auto 24px; max-width: 560px; }
+.price-toggle { display: inline-flex; background: #111c33; border: 1px solid #1e293b; border-radius: 999px; padding: 3px; margin-bottom: 18px; }
+.price-toggle button { background: none; border: 0; color: #cbd5e1; padding: 7px 18px; border-radius: 999px; cursor: pointer; font: inherit; }
+.price-toggle button.on { background: #0d9488; color: #fff; }
+.price-grid { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+.price-card h3 { margin-top: 0; } .price-card h3 em { font-size: 12px; color: #5eead4; font-style: normal; }
+.price-card.best { border-color: #0d9488; } .price-card.current { border-color: #facc15; }
+.price-amt { color: #fff; font-size: 24px; font-weight: 700; margin: 6px 0 10px; } .price-amt small { font-size: 13px; font-weight: 400; color: #94a3b8; }
+.price-card ul { margin: 0; padding-left: 18px; color: #94a3b8; font-size: 14px; line-height: 1.6; }
+.price-calc { margin: 22px auto 0; max-width: 520px; color: #cbd5e1; } .price-calc input { display: block; margin: 8px auto; width: 120px; text-align: center; }
+.price-note { max-width: 640px; margin: 16px auto 0; font-size: 13px; }
+.plans-page .price-card { background: #fff; border-color: var(--line); } .plans-page .price-card h3, .plans-page .price-amt { color: var(--ink); } .plans-page .price-card ul, .plans-page .price-amt small { color: var(--muted); }
+.plans-page .price-toggle { background: #fff; border-color: var(--line); } .plans-page .price-toggle button { color: var(--ink); } .plans-page .price-toggle button.on { color: #fff; }
+.plans-page .price-calc { color: var(--ink); } .plans-page .price-card h3 em { color: #0d9488; }
+.plans-page section { margin-bottom: 22px; }

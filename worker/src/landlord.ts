@@ -45,6 +45,13 @@ const shape = async (env: Env, a: any) => {
 }
 const EDITABLE = ['draft', 'submitted', 'info_requested']
 
+/** Public: the plans and prices shown on the landing page and in the app. Read from the plans table, so admin edits show up everywhere. */
+landlord.get('/plans', async (c) => {
+  const plans = await loadPlans(c.env)
+  const vat = (await getSetting(c.env, 'prices_include_vat')) === 'true'
+  return c.json({ plans: plans.map(({ id, name, kind, monthly_price, yearly_price, per_unit_price, min_monthly, unit_limit, sms_included }) => ({ id, name, kind, monthly_price, yearly_price, per_unit_price, min_monthly, unit_limit, sms_included })), prices_include_vat: vat, currency: 'KES' })
+})
+
 landlord.get('/application', async (c) => {
   const o = await owner(c); if (o.err) return o.err
   const a = await loadApp(c.env, o.s!.org.id)
