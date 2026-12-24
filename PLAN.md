@@ -110,3 +110,19 @@ Each phase is one branch, tests run before commit, no merge to `main` without yo
 - Needed from you later, not now: Cloudflare login (`wrangler login`), domain, first admin emails, Safaricom credentials, SMS sender ID.
 
 Nothing is deployed or purchased until you say so.
+
+## 8. Revision 2 (brief updated): what changed and how it maps
+
+| Change in the brief | Effect |
+|---|---|
+| Sign-up becomes an **in-app application** (account, property details with units by kind, needs, review) with reference `RR-YYYY-NNNN` | New `applications` table and endpoints; saved per step; editable while waiting; admin and applicant emails |
+| Email is verified by code; the **phone is confirmed by the admin** during review | Phone OTP removed from sign-up; admin "confirm phone" action |
+| New status `awaiting_payment` | Added to the status check and the server gate (setup allowed, messaging and collections locked) |
+| Approval has three modes: request payment, 14-day Growth trial, activate Free | One approve endpoint with a `mode`; Free refused above 3 units |
+| Subscription payments are **manual at launch** (flow A) | Invoices, "I have paid" submissions, admin confirm or reject, receipts, account credit. Daraja or Paystack stay a documented stub behind a provider interface and a flag |
+| Payment details come from admin settings; only a super admin may change them, after re-entering two-step login | `payment_details` setting, TOTP re-check, audit log, alert email |
+| Admin screens: Applications, Payments to confirm, Payment details | Built after the API |
+| Flow B (tenants paying landlords through Daraja) stays in Phase 6 | unchanged |
+| Backend is Cloudflare, not Supabase | already decided in section 2 |
+
+Prices are always calculated on the server from the `plans` table. Money is whole KES. A submitted M-Pesa code never activates an account; only an admin confirmation does, and each code can be confirmed once.
