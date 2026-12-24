@@ -23,7 +23,7 @@ peopleRouter.get('/tenants', wrap((req, res) => {
   const rows = db.prepare(`
     SELECT t.*, g.name AS group_name, g.color AS group_color,
       u.id AS unit_id, u.label AS unit_label, u.type AS unit_type, u.floor AS unit_floor, b.id AS building_id, b.name AS building_name,
-      l.monthly_rent, l.start_date, l.end_date, l.deposit
+      l.id AS lease_id, l.monthly_rent, l.start_date, l.end_date, l.deposit
     FROM tenants t
     LEFT JOIN tenant_groups g ON g.id = t.group_id
     LEFT JOIN leases l ON l.tenant_id = t.id AND l.active = 1
@@ -175,6 +175,16 @@ peopleRouter.get('/history/bills', wrap((req, res) => {
     WHERE b.landlord_id = ? ORDER BY bl.period DESC, bl.id DESC`).all(req.auth.landlordId))
 }))
 
+// recent bills and payments for this person (current and past tenancies)
+peopleRouter.get('/tenants/:id/activity', wrap((req, res) => {
+  const t = ownedTenant(Number(req.params.id), req.auth.landlordId)
+  const bills = db.prepare(`SELECT bl.id, bl.period, bl.due_date, bl.total, COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.bill_id = bl.id), 0) AS paid, u.label AS unit_label
+    FROM bills bl JOIN leases l ON l.id = bl.lease_id JOIN units u ON u.id = bl.unit_id WHERE l.tenant_id = ? ORDER BY bl.period DESC, bl.id DESC LIMIT 12`).all(t.id)
+  const payments = db.prepare(`SELECT p.id, p.paid_at, p.amount, p.method, p.reference, u.label AS unit_label
+    FROM payments p JOIN leases l ON l.id = p.lease_id JOIN units u ON u.id = p.unit_id WHERE l.tenant_id = ? ORDER BY p.paid_at DESC, p.id DESC LIMIT 12`).all(t.id)
+  res.json({ bills, payments })
+}))
+
 // every tenancy this person has had, across properties
 peopleRouter.get('/tenants/:id/history', wrap((req, res) => {
   const t = ownedTenant(Number(req.params.id), req.auth.landlordId)
@@ -248,7 +258,7 @@ peopleRouter.post('/units/:id/lease', wrap((req, res) => {
 }))
 
 peopleRouter.put('/leases/:id', wrap((req, res) => {
-  const l = db.prepare('SELECT l.* FROM leases l JOIN units u ON u.id = l.unit_id WHERE l.id = ? AND u.building_id = ?').get(Number(req.params.id), req.auth.buildingId) as any
+  const l = db.prepare('SELECT l.* FROM leases l JOIN units u ON u.id = l.unit_id JOIN buildings bd ON bd.id = u.building_id WHERE l.id = ? AND bd.landlord_id = ?').get(Number(req.params.id), req.auth.landlordId) as any // any of this landlord's properties
   if (!l) throw new HttpError(404, 'Lease not found')
   const b = z.object({ start_date: date, end_date: date.nullish().or(z.literal('')), monthly_rent: z.number().min(0), deposit: z.number().min(0), garbage: z.number().min(0).optional() }).parse(req.body)
   if (b.end_date && b.end_date < b.start_date) throw new HttpError(400, 'Lease end is before its start')

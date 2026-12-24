@@ -571,3 +571,9 @@ button.a-click:hover { border-color: #0d9488; box-shadow: 0 6px 18px rgba(13,148
 a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; box-sizing: border-box; }
 .btn.block, a.btn.block { display: flex; width: 100%; }
 .login-card .btn.block + .btn.block, .login-card .btn.block + a.btn.block { margin-top: 10px; }
+
+/* tenant detail */
+.tstats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.tstats div { background: #f8fafc; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.tstats span { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 700; }
+.tstats b { font-size: 15px; }

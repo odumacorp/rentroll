@@ -103,19 +103,61 @@ function TenantModal({ t, groups, onClose }: { t: Partial<TenantRow>; groups: Te
   const qc = useQueryClient(), toast = useToast()
   const [f, setF] = useState({ name: t.name ?? '', phone: t.phone ?? '', email: t.email ?? '', national_id: t.national_id ?? '' })
   const [gid, setGid] = useState<string>(t.group_id ? String(t.group_id) : '')
+  const [lease, setLease] = useState({ rent: String(t.monthly_rent ?? ''), deposit: String(t.deposit ?? ''), start: t.start_date ?? '', end: t.end_date ?? '' })
+  const leaseChanged = !!t.lease_id && (lease.rent !== String(t.monthly_rent ?? '') || lease.deposit !== String(t.deposit ?? '') || lease.start !== (t.start_date ?? '') || lease.end !== (t.end_date ?? ''))
+  const leaseBad = leaseChanged && (!(Number(lease.rent) >= 0) || lease.rent === '' || !(Number(lease.deposit) >= 0) || lease.deposit === '' || !lease.start || (!!lease.end && lease.end < lease.start))
   const save = useMutation({
-    mutationFn: () => api(t.id ? `/tenants/${t.id}` : '/tenants', { method: t.id ? 'PUT' : 'POST', body: { ...f, email: f.email || null, group_id: gid ? Number(gid) : null } }),
-    onSuccess: () => { qc.invalidateQueries(); toast('Tenant saved'); onClose() },
+    mutationFn: async () => {
+      await api(t.id ? `/tenants/${t.id}` : '/tenants', { method: t.id ? 'PUT' : 'POST', body: { ...f, email: f.email || null, group_id: gid ? Number(gid) : null } })
+      if (leaseChanged) await api(`/leases/${t.lease_id}`, { method: 'PUT', body: { start_date: lease.start, end_date: lease.end || null, monthly_rent: Number(lease.rent), deposit: Number(lease.deposit) } })
+    },
+    onSuccess: () => { qc.invalidateQueries(); toast('Saved'); onClose() },
   })
   const history = useQuery({ queryKey: ['tenant-history', t.id], queryFn: () => api<Tenancy[]>(`/tenants/${t.id}/history`), enabled: !!t.id })
+  const activity = useQuery({ queryKey: ['tenant-activity', t.id], queryFn: () => api<{ bills: { id: number; period: string; due_date: string; total: number; paid: number; unit_label: string }[]; payments: { id: number; paid_at: string; amount: number; method: string; reference: string | null; unit_label: string }[] }>(`/tenants/${t.id}/activity`), enabled: !!t.id })
+  const status = t.id ? statusOf(t as TenantRow) : null
   return (
-    <Modal title={t.id ? 'Edit tenant' : 'Add tenant'} onClose={onClose} footer={
-      <>
-        <button className="btn primary" disabled={!f.name.trim() || save.isPending} onClick={() => save.mutate()}>Save</button>
-      </>
+    <Modal title={t.id ? t.name ?? 'Tenant' : 'Add tenant'} wide onClose={onClose} footer={
+      <button className="btn primary" disabled={!f.name.trim() || leaseBad || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : 'Save changes'}</button>
     }>
+      {t.id && (
+        <div className="tstats">
+          <div><span>Status</span><b>{status}</b></div>
+          <div><span>Unit</span><b>{t.unit_label ? `${t.unit_label}${t.building_name ? ' · ' + t.building_name : ''}` : 'Unassigned'}</b></div>
+          <div><span>Balance</span><b>{t.unit_id ? money(t.balance ?? 0) : '–'}</b></div>
+          <div><span>Overdue</span><b style={{ color: (t.overdue_amount ?? 0) > 0 ? '#b91c1c' : undefined }}>{t.unit_id ? money(t.overdue_amount ?? 0) : '–'}{(t.days_overdue ?? 0) > 0 ? ` · ${t.days_overdue}d` : ''}</b></div>
+        </div>
+      )}
+      <h4>Contact</h4>
       <TenantFields v={f} set={(p) => setF({ ...f, ...p })} />
       <Field label="Group"><select value={gid} onChange={(e) => setGid(e.target.value)}><option value="">No group</option>{groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></Field>
+      {t.id && !!t.lease_id && (
+        <>
+          <h4>Current tenancy</h4>
+          <div className="grid2">
+            <Field label="Monthly rent (KSh)"><input inputMode="decimal" value={lease.rent} onChange={(e) => setLease({ ...lease, rent: e.target.value })} /></Field>
+            <Field label="Deposit (KSh)"><input inputMode="decimal" value={lease.deposit} onChange={(e) => setLease({ ...lease, deposit: e.target.value })} /></Field>
+            <Field label="Moved in / lease start"><input type="date" value={lease.start} onChange={(e) => setLease({ ...lease, start: e.target.value })} /></Field>
+            <Field label="Lease ends (optional)"><input type="date" value={lease.end} onChange={(e) => setLease({ ...lease, end: e.target.value })} /></Field>
+          </div>
+          {leaseBad && <p className="muted small" style={{ color: '#b91c1c' }}>Check the rent, deposit and dates: amounts can't be negative and the end can't be before the start.</p>}
+          {leaseChanged && !leaseBad && <p className="muted small">Rent changes apply to bills you generate from now on. Bills already issued keep their amounts.</p>}
+        </>
+      )}
+      {t.id && (
+        <>
+          <h4>Recent payments</h4>
+          {activity.isLoading ? <Spinner /> : !activity.data?.payments.length ? <p className="muted small">No payments recorded yet.</p> : (
+            <div style={{ overflowX: 'auto' }}><table className="table"><thead><tr><th>Date</th><th>Amount</th><th>Method</th><th>Reference</th></tr></thead>
+              <tbody>{activity.data.payments.map((p) => <tr key={p.id}><td>{fmtDate(p.paid_at)}</td><td>{money(p.amount)}</td><td>{p.method}</td><td>{p.reference ?? ''}</td></tr>)}</tbody></table></div>
+          )}
+          <h4>Recent bills</h4>
+          {activity.isLoading ? <Spinner /> : !activity.data?.bills.length ? <p className="muted small">No bills yet.</p> : (
+            <div style={{ overflowX: 'auto' }}><table className="table"><thead><tr><th>Period</th><th>Unit</th><th>Billed</th><th>Paid</th><th>Due</th></tr></thead>
+              <tbody>{activity.data.bills.map((b) => <tr key={b.id}><td>{b.period}</td><td>{b.unit_label}</td><td>{money(b.total)}</td><td>{money(b.paid)}</td><td>{fmtDate(b.due_date)}</td></tr>)}</tbody></table></div>
+          )}
+        </>
+      )}
       {!!history.data?.length && (
         <>
           <h4>Tenancy history</h4>
@@ -123,13 +165,13 @@ function TenantModal({ t, groups, onClose }: { t: Partial<TenantRow>; groups: Te
             {history.data.map((l) => (
               <li key={l.id}>
                 <b>{l.unit_label}</b> · {l.building_name}
-                <div className="muted small">{fmtDate(l.start_date)} → {l.active ? 'current' : fmtDate(l.moved_out_on)} · rent {money(l.monthly_rent)} · deposit {money(l.deposit)}{l.active ? '' : ` · refunded ${money(l.deposit_refunded)}, deducted ${money(l.deposit_deductions)}`}{l.move_out_note ? ` · ${l.move_out_note}` : ''}</div>
+                <div className="muted small">{fmtDate(l.start_date)} → {l.active ? 'current' : fmtDate(l.moved_out_on)} · rent {money(l.monthly_rent)} · deposit {money(l.deposit)}{l.active ? '' : ` · refunded ${money(l.deposit_refunded)}, deducted ${money(l.deposit_deductions)}`}</div>
               </li>
             ))}
           </ul>
         </>
       )}
-      <ErrorBox error={save.error ?? history.error} />
+      <ErrorBox error={save.error ?? history.error ?? activity.error} />
     </Modal>
   )
 }
@@ -330,6 +372,8 @@ export function TenantsPage({ onOpenUnit }: { onOpenUnit: (id: number) => void }
   const [search, setSearch] = useState('')
   const [groupFilter, setGroupFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
+  const [propertyFilter, setPropertyFilter] = useState('')
+  const [typeFilter, setTypeFilter] = useState('')
   const [groupBy, setGroupBy] = useState<GroupBy>('')
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'unit', dir: 1 })
   const [sel, setSel] = useState<Set<number>>(new Set())
@@ -349,7 +393,11 @@ export function TenantsPage({ onOpenUnit }: { onOpenUnit: (id: number) => void }
       if (statusFilter === 'arrears' && !(t.overdue_amount > 0)) return false
       if (statusFilter === 'paid' && !(t.unit_id && t.balance === 0)) return false
       if (statusFilter === 'unassigned' && t.unit_id) return false
-      if (statusFilter === 'ending' && !(t.unit_id && t.end_date && t.end_date <= soon)) return false
+      if (statusFilter === 'ending' && !(t.unit_id && t.end_date && t.end_date >= todayStr() && t.end_date <= soon)) return false
+      if (statusFilter === 'expired' && !(t.unit_id && t.end_date && t.end_date < todayStr())) return false
+      if (statusFilter === 'nophone' && (t.phone || '').trim()) return false
+      if (propertyFilter && t.building_name !== propertyFilter) return false
+      if (typeFilter && t.unit_type !== typeFilter) return false
       return true
     })
     const cmpText = (a?: string | null, b?: string | null) => (a ?? '').localeCompare(b ?? '', undefined, { numeric: true, sensitivity: 'base' })
@@ -362,7 +410,11 @@ export function TenantsPage({ onOpenUnit }: { onOpenUnit: (id: number) => void }
       return (typeof x === 'number' && typeof y === 'number' ? x - y : cmpText(String(x), String(y))) * sort.dir
     })
     return r
-  }, [q.data, search, groupFilter, statusFilter, sort])
+  }, [q.data, search, groupFilter, statusFilter, propertyFilter, typeFilter, sort])
+  const properties = useMemo(() => [...new Set((q.data ?? []).map((t) => t.building_name).filter(Boolean) as string[])].sort(), [q.data])
+  const types = useMemo(() => [...new Set((q.data ?? []).map((t) => t.unit_type).filter(Boolean) as string[])].sort(), [q.data])
+  const filtered = !!(search || groupFilter || statusFilter || propertyFilter || typeFilter)
+  const clearFilters = () => { setSearch(''); setGroupFilter(''); setStatusFilter(''); setPropertyFilter(''); setTypeFilter('') }
 
   const sections = useMemo(() => {
     if (!groupBy) return [{ key: '', label: '', color: null as string | null, rows }]
@@ -446,13 +498,17 @@ export function TenantsPage({ onOpenUnit }: { onOpenUnit: (id: number) => void }
         <input type="search" className="search" placeholder="Search name, phone, unit…" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search tenants" />
         <select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)} aria-label="Filter by group"><option value="">All groups</option><option value="none">No group</option>{groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select>
         <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filter by status">
-          <option value="">Any status</option><option value="arrears">In arrears</option><option value="paid">Paid up</option><option value="ending">Lease ending soon</option><option value="unassigned">Unassigned</option>
+          <option value="">Any status</option><option value="arrears">In arrears</option><option value="paid">Paid up</option><option value="ending">Lease ending in 60 days</option><option value="expired">Lease past its end date</option><option value="nophone">No phone number</option><option value="unassigned">Unassigned</option>
         </select>
+        {properties.length > 1 && <select value={propertyFilter} onChange={(e) => setPropertyFilter(e.target.value)} aria-label="Filter by property"><option value="">All properties</option>{properties.map((p) => <option key={p} value={p}>{p}</option>)}</select>}
+        {types.length > 1 && <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} aria-label="Filter by unit type"><option value="">Any unit type</option>{types.map((x) => <option key={x} value={x}>{x.replace(/_/g, ' ')}</option>)}</select>}
+        {filtered && <button className="btn" onClick={clearFilters}>Clear filters</button>}
         <select value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)} aria-label="Group list by">
           <option value="">No grouping</option><option value="group">Group by: group</option><option value="status">Group by: status</option><option value="type">Group by: unit type</option><option value="property">Group by: property</option>
         </select>
         <div className="seg small"><button className={scope === 'building' ? 'on' : ''} onClick={() => setScope('building')}>This property</button><button className={scope === 'all' ? 'on' : ''} onClick={() => setScope('all')}>All properties</button></div>
       </div>
+      <p className="muted small" role="status" style={{ margin: '4px 2px 8px' }}>{q.data ? `Showing ${visible.length} of ${q.data.length} tenant${q.data.length === 1 ? '' : 's'}${filtered ? ' (filtered)' : ''}` : ''}</p>
 
       {sel.size > 0 && (
         <div className="selbar" role="region" aria-label="Selected tenants">

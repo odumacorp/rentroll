@@ -234,6 +234,21 @@ describe('tenant groups and bulk edit', () => {
     ok(await api.call('DELETE', `/tenant-groups/${g.id}`, undefined, { token: A }))
     assert.ok((await api.call('GET', '/tenants', undefined, { token: A })).body.filter((t: any) => ids.includes(t.id)).every((t: any) => t.group_id === null), 'deleting a group ungroups its tenants')
   })
+  test('tenant detail: lease terms editable from any of the landlord\'s properties, activity listed, other landlords locked out', async () => {
+    const all = (await api.call('GET', '/tenants?scope=all', undefined, { token: A })).body
+    const t = all.find((x: any) => x.lease_id && x.building_id !== 1) ?? all.find((x: any) => x.lease_id)
+    assert.ok(t?.lease_id, 'list carries the lease id')
+    // edit from a different property context than the tenant's own
+    const other = t.building_id === 1 ? 2 : 1
+    const put = await api.call('PUT', `/leases/${t.lease_id}`, { start_date: t.start_date, end_date: '2031-06-30', monthly_rent: 12345, deposit: t.deposit ?? 0 }, { token: A, building: other }); ok(put)
+    const back = (await api.call('GET', '/tenants?scope=all', undefined, { token: A })).body.find((x: any) => x.id === t.id)
+    assert.equal(back.monthly_rent, 12345); assert.equal(back.end_date, '2031-06-30')
+    assert.equal((await api.call('PUT', `/leases/${t.lease_id}`, { start_date: t.start_date, end_date: '2020-01-01', monthly_rent: 1, deposit: 0 }, { token: A })).status, 400, 'end before start')
+    const act = await api.call('GET', `/tenants/${t.id}/activity`, undefined, { token: A }); ok(act)
+    assert.ok(Array.isArray(act.body.bills) && Array.isArray(act.body.payments))
+    assert.equal((await api.call('PUT', `/leases/${t.lease_id}`, { start_date: t.start_date, end_date: null, monthly_rent: 1, deposit: 0 }, { token: B })).status, 404, 'another landlord cannot edit it')
+    assert.equal((await api.call('GET', `/tenants/${t.id}/activity`, undefined, { token: B })).status, 404, 'nor read its activity')
+  })
   test('tenant records are never deleted, and tenancy history is kept', async () => {
     const t = (await api.call('GET', '/tenants', undefined, { token: A })).body.find((x: any) => x.unit_label === 'A1')
     assert.equal((await api.call('DELETE', `/tenants/${t.id}`, undefined, { token: A })).status, 409)

@@ -68,7 +68,7 @@ export interface TenantRow extends Tenant {
   group_id: number | null; group_name: string | null; group_color: string | null
   unit_id: number | null; unit_label: string | null; unit_type: string | null; unit_floor: number | null
   building_id: number | null; building_name: string | null
-  monthly_rent: number | null; start_date: string | null; end_date: string | null; deposit: number | null
+  lease_id: number | null; monthly_rent: number | null; start_date: string | null; end_date: string | null; deposit: number | null
   balance: number; overdue_amount: number; days_overdue: number
 }
 export interface TenantGroup { id: number; name: string; color: string; count?: number }
