@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { db, tx } from '../db.js'
 import { activeLease, HttpError, ownedTenant, ownedUnit, wrap } from '../http.js'
+import { normalisePhone } from '../mpesa.js'
 import { applyPayment, billsForUnit, round2, summariseUnit, todayStr } from '../domain.js'
 
 export const peopleRouter = Router()
@@ -42,6 +43,63 @@ peopleRouter.post('/tenants', wrap((req, res) => {
   const id = db.prepare('INSERT INTO tenants (landlord_id, name, phone, email, national_id, group_id) VALUES (?,?,?,?,?,?)')
     .run(req.auth.landlordId, b.name, b.phone || null, b.email || null, b.national_id || null, b.group_id ?? null).lastInsertRowid
   res.json(db.prepare('SELECT * FROM tenants WHERE id = ?').get(id))
+}))
+
+// Import many tenants at once (from a spreadsheet, CSV or pasted table). `dry_run` validates only.
+// Rows with a Unit that is vacant in the current property also get a lease (rent from the row or the unit's price).
+const importRow = z.object({
+  name: z.string().trim().default(''), phone: z.string().trim().default(''), email: z.string().trim().default(''),
+  national_id: z.string().trim().default(''), group: z.string().trim().default(''), unit: z.string().trim().default(''),
+  rent: z.number().finite().min(0).nullish(), deposit: z.number().finite().min(0).nullish(), start_date: z.string().trim().default(''),
+})
+peopleRouter.post('/tenants/import', wrap((req, res) => {
+  const b = z.object({ rows: z.array(importRow).min(1).max(1000), dry_run: z.boolean().default(false) }).parse(req.body)
+  const lid = req.auth.landlordId
+  const groups = new Map((db.prepare('SELECT id, name FROM tenant_groups WHERE landlord_id = ?').all(lid) as any[]).map((g) => [g.name.toLowerCase(), g.id as number]))
+  const units = new Map((db.prepare('SELECT * FROM units WHERE building_id = ? AND removed_at IS NULL').all(req.auth.buildingId) as any[]).map((u) => [String(u.label).toLowerCase(), u]))
+  const existingPhones = new Set((db.prepare('SELECT phone FROM tenants WHERE landlord_id = ? AND phone IS NOT NULL').all(lid) as any[]).map((r) => r.phone))
+  const usedUnits = new Set<number>(), seenPhones = new Set<string>()
+  const today = todayStr()
+  type Plan = { row: number; name: string; phone: string | null; email: string | null; national_id: string | null; group: string; unit: any | null; rent: number; deposit: number; start: string }
+  const plans: Plan[] = [], results: { row: number; status: 'ok' | 'error' | 'warning'; message: string }[] = []
+  b.rows.forEach((r, i) => {
+    const row = i + 1
+    const fail = (message: string) => results.push({ row, status: 'error', message })
+    if (!r.name) return fail('Name is missing')
+    let phone: string | null = null
+    if (r.phone) { try { phone = normalisePhone(r.phone) } catch { return fail(`Phone "${r.phone}" is not a valid Kenyan number`) } }
+    if (r.email && !z.string().email().safeParse(r.email).success) return fail(`Email "${r.email}" is not valid`)
+    if (r.start_date && !/^\d{4}-\d{2}-\d{2}$/.test(r.start_date)) return fail('Start date must be YYYY-MM-DD')
+    let unit: any = null, rent = 0
+    if (r.unit) {
+      unit = units.get(r.unit.toLowerCase())
+      if (!unit) return fail(`Unit "${r.unit}" does not exist in this property`)
+      if (activeLease(unit.id) || usedUnits.has(unit.id)) return fail(`Unit ${unit.label} already has a tenant`)
+      rent = r.rent ?? unit.price ?? 0
+      if (!rent) return fail(`Unit ${unit.label} has no price. Add a Rent column value`)
+      usedUnits.add(unit.id)
+    }
+    const warn: string[] = []
+    if (phone && (existingPhones.has(phone) || seenPhones.has(phone))) warn.push('a tenant with this phone already exists (added anyway)')
+    if (phone) seenPhones.add(phone)
+    if (r.group && !groups.has(r.group.toLowerCase())) warn.push(`group "${r.group}" will be created`)
+    plans.push({ row, name: r.name, phone, email: r.email || null, national_id: r.national_id || null, group: r.group, unit, rent, deposit: r.deposit ?? 0, start: r.start_date || today })
+    results.push({ row, status: warn.length ? 'warning' : 'ok', message: [unit ? `assign to ${unit.label}` : '', ...warn].filter(Boolean).join('; ') })
+  })
+  const bad = results.filter((x) => x.status === 'error').length
+  if (b.dry_run || !plans.length) return res.json({ imported: 0, skipped: bad, results })
+  tx(() => {
+    for (const p of plans) {
+      let gid: number | null = null
+      if (p.group) {
+        gid = groups.get(p.group.toLowerCase()) ?? null
+        if (!gid) { gid = Number(db.prepare('INSERT INTO tenant_groups (landlord_id, name) VALUES (?,?)').run(lid, p.group).lastInsertRowid); groups.set(p.group.toLowerCase(), gid) }
+      }
+      const tid = Number(db.prepare('INSERT INTO tenants (landlord_id, name, phone, email, national_id, group_id) VALUES (?,?,?,?,?,?)').run(lid, p.name, p.phone, p.email, p.national_id, gid).lastInsertRowid)
+      if (p.unit) db.prepare('INSERT INTO leases (unit_id, tenant_id, start_date, monthly_rent, deposit) VALUES (?,?,?,?,?)').run(p.unit.id, tid, p.start, p.rent, p.deposit)
+    }
+  })
+  res.json({ imported: plans.length, skipped: bad, results })
 }))
 
 // Bulk edit: group, lease end date, rent (set / % change). Registered before /tenants/:id.

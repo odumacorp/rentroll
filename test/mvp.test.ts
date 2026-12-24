@@ -590,3 +590,39 @@ describe('settings', () => {
     ok(await api.call('PUT', '/building', { ...base, due_day: 7 }, { token: A }))
   })
 })
+
+describe('tenant import', () => {
+  before(() => {
+    const bid = (api.sql.prepare("SELECT b.id FROM buildings b JOIN landlords l ON l.id = b.landlord_id WHERE l.email = 'other@example.test' ORDER BY b.id LIMIT 1").get() as any).id
+    api.sql.prepare("INSERT INTO units (building_id, label, floor, position) VALUES (?, 'IMP1', 0, 90)").run(bid)
+  })
+  const count = async () => (await api.call('GET', '/tenants?scope=all', undefined, { token: B })).body.length
+  test('dry run validates and changes nothing', async () => {
+    const before = await count()
+    const r = await api.call('POST', '/tenants/import', { dry_run: true, rows: [{ name: 'Imp One', phone: '712345678' }, { name: '', phone: '0712345679' }, { name: 'Bad Phone', phone: '123' }] }, { token: B }); ok(r)
+    assert.deepEqual(r.body.results.map((x: any) => x.status), ['ok', 'error', 'error'])
+    assert.equal(await count(), before)
+  })
+  test('imports valid rows, creates groups, assigns a vacant unit, skips bad rows', async () => {
+    const before = await count()
+    const r = await api.call('POST', '/tenants/import', { rows: [
+      { name: 'Imp One', phone: '0711000001', group: 'Imported' },
+      { name: 'Imp Two', phone: '0711000002', unit: 'IMP1', rent: 9000, deposit: 9000 },
+      { name: 'Imp Three', unit: 'IMP1', rent: 5000 },       // unit taken by the row above
+      { name: 'Imp Four', unit: 'NOPE', rent: 5000 },      // unknown unit
+    ] }, { token: B }); ok(r)
+    assert.equal(r.body.imported, 2); assert.equal(r.body.skipped, 2)
+    assert.equal(await count(), before + 2)
+    const t = (await api.call('GET', '/tenants?scope=all', undefined, { token: B })).body.find((x: any) => x.name === 'Imp Two')
+    assert.equal(t.unit_label, 'IMP1'); assert.equal(t.monthly_rent, 9000); assert.equal(t.phone, '254711000002')
+  })
+  test("landlord A cannot assign into B's units and A sees none of B's imports", async () => {
+    const r = await api.call('POST', '/tenants/import', { dry_run: true, rows: [{ name: 'Sneaky', unit: 'IMP1', rent: 1 }] }, { token: A }); ok(r)
+    assert.equal(r.body.results[0].status, 'error')
+    assert.ok(!(await api.call('GET', '/tenants?scope=all', undefined, { token: A })).body.some((x: any) => x.name.startsWith('Imp ')))
+  })
+  test('needs sign-in and a sane payload', async () => {
+    assert.equal((await api.call('POST', '/tenants/import', { rows: [{ name: 'x' }] })).status, 401)
+    assert.equal((await api.call('POST', '/tenants/import', { rows: [] }, { token: B })).status, 400)
+  })
+})

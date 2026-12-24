@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import type { TenantGroup, TenantRow } from '../types'
 import { fmtDate, money, parseNum, todayStr } from '../util'
+import { ImportTenantsModal } from './ImportTenants'
 import { NotifyModal } from './Notify'
 import { TenantFields } from './UnitForms'
 import { ErrorBox, Field, Modal, Spinner, useToast } from './ui'
@@ -333,7 +334,7 @@ export function TenantsPage({ onOpenUnit }: { onOpenUnit: (id: number) => void }
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'unit', dir: 1 })
   const [sel, setSel] = useState<Set<number>>(new Set())
   const last = useRef<number | null>(null)
-  const [modal, setModal] = useState<null | 'groups' | 'edit' | 'message' | { tenant: Partial<TenantRow> }>(null)
+  const [modal, setModal] = useState<null | 'groups' | 'edit' | 'message' | 'import' | { tenant: Partial<TenantRow> }>(null)
 
   const q = useQuery({ queryKey: ['tenants', scope], queryFn: () => api<TenantRow[]>(`/tenants?scope=${scope}`) })
   const gq = useQuery({ queryKey: ['tenant-groups'], queryFn: () => api<TenantGroup[]>('/tenant-groups') })
@@ -436,7 +437,7 @@ export function TenantsPage({ onOpenUnit }: { onOpenUnit: (id: number) => void }
     <div className="page">
       <div className="page-head">
         <div><h1>Tenants</h1><p className="muted">{visible.length} tenant{visible.length === 1 ? '' : 's'}{scope === 'all' ? ' across all properties' : ''} · {money(owed)} outstanding</p></div>
-        <div className="row"><button className="btn" onClick={() => setModal('groups')}>Groups</button><button className="btn primary" onClick={() => setModal({ tenant: {} })}>Add tenant</button></div>
+        <div className="row"><button className="btn" onClick={() => setModal('import')}>Import</button><button className="btn" onClick={() => setModal('groups')}>Groups</button><button className="btn primary" onClick={() => setModal({ tenant: {} })}>Add tenant</button></div>
       </div>
 
       {tabs}
@@ -483,6 +484,7 @@ export function TenantsPage({ onOpenUnit }: { onOpenUnit: (id: number) => void }
       )}
       <p className="muted small center">Tip: hold Shift to select a range. Click a column heading to sort.</p>
 
+      {modal === 'import' && <ImportTenantsModal onClose={() => setModal(null)} />}
       {modal === 'groups' && <GroupsModal groups={groups} onClose={() => setModal(null)} />}
       {modal === 'edit' && <BulkEditModal rows={selectedRows} groups={groups} onClose={() => setModal(null)} onDone={() => setSel(new Set())} />}
       {modal === 'message' && <NotifyModal source={{ kind: 'tenants', tenantIds: selectedRows.map((t) => t.id) }} title={`Message ${selectedRows.length} tenant${selectedRows.length === 1 ? '' : 's'}`} onClose={() => setModal(null)} />}
