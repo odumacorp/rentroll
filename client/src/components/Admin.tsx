@@ -13,6 +13,8 @@ interface Overview {
   sources: { name: string; visitors: number; signups: number }[]; devices: { name: string; n: number }[]; browsers: { name: string; n: number }[]
 }
 type Sub = 'overview' | 'campaigns' | 'errors' | 'activity'
+interface Focus { type?: string; text?: string }
+type Go = (sub: Sub, focus?: Focus) => void
 const RANGES: [number, string][] = [[1, '24h'], [7, '7 days'], [30, '30 days'], [90, '90 days']]
 const nf = (n: number) => n.toLocaleString('en-KE')
 const label = (s: string) => s.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())
@@ -32,9 +34,9 @@ function Spark({ values, color }: { values: number[]; color: string }) {
   return <svg className="spark" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none"><polygon points={`0,${h} ${pts.join(' ')} ${w},${h}`} fill={color} opacity=".15" /><polyline points={pts.join(' ')} fill="none" stroke={color} strokeWidth="1.8" vectorEffect="non-scaling-stroke" /></svg>
 }
 
-function Kpi({ title, value, sub, cur, prev, series, color, invert }: { title: string; value: string; sub?: string; cur: number; prev: number; series: number[]; color: string; invert?: boolean }) {
+function Kpi({ title, value, sub, cur, prev, series, color, invert, onOpen }: { onOpen: () => void; title: string; value: string; sub?: string; cur: number; prev: number; series: number[]; color: string; invert?: boolean }) {
   return (
-    <div className="a-kpi"><small>{title}</small><div className="a-kpi-v"><b>{value}</b><Delta cur={cur} prev={prev} invert={invert} /></div><Spark values={series} color={color} />{sub && <span className="muted small">{sub}</span>}</div>
+    <button type="button" className="a-kpi a-click" onClick={onOpen} title={`See the ${title.toLowerCase()} in detail`}><small>{title}</small><div className="a-kpi-v"><b>{value}</b><Delta cur={cur} prev={prev} invert={invert} /></div><Spark values={series} color={color} />{sub && <span className="muted small">{sub}</span>}</button>
   )
 }
 
@@ -68,13 +70,13 @@ function TrafficChart({ series }: { series: Overview['series'] }) {
   )
 }
 
-function Bars({ rows, a, b, empty = 'No data yet', color = '#0d9488' }: { rows: { name: string; [k: string]: any }[]; a: string; b?: string; empty?: string; color?: string }) {
+function Bars({ rows, a, b, empty = 'No data yet', color = '#0d9488', onPick }: { onPick?: (name: string) => void; rows: { name: string; [k: string]: any }[]; a: string; b?: string; empty?: string; color?: string }) {
   const max = Math.max(1, ...rows.map((r) => r[a]))
   if (!rows.length) return <p className="muted small">{empty}</p>
-  return <ul className="a-bars">{rows.map((r) => <li key={r.name}><div className="a-bar-top"><span title={r.name}>{label(String(r.name))}</span><b>{nf(r[a])}{b ? <small> · {nf(r[b])} {b}</small> : null}</b></div><div className="a-bar"><i style={{ width: `${(r[a] / max) * 100}%`, background: color }} /></div></li>)}</ul>
+  return <ul className="a-bars">{rows.map((r) => <li key={r.name}><button type="button" className="a-row" disabled={!onPick} onClick={() => onPick?.(String(r.name))} title={onPick ? 'Show these events' : undefined}><div className="a-bar-top"><span title={r.name}>{label(String(r.name))}</span><b>{nf(r[a])}{b ? <small> · {nf(r[b])} {b}</small> : null}</b></div><div className="a-bar"><i style={{ width: `${(r[a] / max) * 100}%`, background: color }} /></div></button></li>)}</ul>
 }
 
-function Donut({ rows }: { rows: { name: string; n: number }[] }) {
+function Donut({ rows, onPick }: { rows: { name: string; n: number }[]; onPick: (name: string) => void }) {
   const total = rows.reduce((s, r) => s + r.n, 0)
   const colors = ['#0d9488', '#6366f1', '#f59e0b', '#ef4444', '#64748b']
   let acc = 0
@@ -86,12 +88,12 @@ function Donut({ rows }: { rows: { name: string; n: number }[] }) {
         {rows.map((r, i) => { const pct = (r.n / total) * 100; const el = <circle key={r.name} cx="21" cy="21" r="15.9" fill="none" stroke={colors[i % 5]} strokeWidth="6" strokeDasharray={`${pct} ${100 - pct}`} strokeDashoffset={25 - acc} />; acc += pct; return el })}
         <text x="21" y="23" textAnchor="middle" fontSize="7" fontWeight="700" fill="#0f172a">{total}</text>
       </svg>
-      <ul>{rows.map((r, i) => <li key={r.name}><i style={{ background: colors[i % 5] }} />{label(r.name)} <b>{Math.round((r.n / total) * 100)}%</b></li>)}</ul>
+      <ul>{rows.map((r, i) => <li key={r.name}><button type="button" className="a-row" onClick={() => onPick(r.name)} title="Show these events"><i style={{ background: colors[i % 5] }} />{label(r.name)} <b>{Math.round((r.n / total) * 100)}%</b></button></li>)}</ul>
     </div>
   )
 }
 
-function OverviewTab({ days }: { days: number }) {
+function OverviewTab({ days, go }: { days: number; go: Go }) {
   const q = useQuery({ queryKey: ['admin', 'overview', days], queryFn: () => api<Overview>(`/admin/overview?days=${days}`), refetchInterval: 15_000 })
   if (q.isLoading) return <Spinner />
   if (q.error) return <ErrorBox error={q.error} />
@@ -102,12 +104,12 @@ function OverviewTab({ days }: { days: number }) {
   return (
     <>
       <div className="a-kpis">
-        <Kpi title="Visitors" value={nf(d.cur.visitors)} sub={`${nf(d.cur.sessions)} sessions`} cur={d.cur.visitors} prev={d.prev.visitors} series={spark('visitors')} color="#0d9488" />
-        <Kpi title="Page views" value={nf(d.cur.pageviews)} sub={d.cur.visitors ? `${(d.cur.pageviews / d.cur.visitors).toFixed(1)} per visitor` : ''} cur={d.cur.pageviews} prev={d.prev.pageviews} series={spark('pageviews')} color="#6366f1" />
-        <Kpi title="Clicks" value={nf(d.cur.clicks)} cur={d.cur.clicks} prev={d.prev.clicks} series={spark('clicks')} color="#f59e0b" />
-        <Kpi title="Sign-ups" value={nf(d.cur.signups)} sub={`${nf(d.cur.demos)} demo starts`} cur={d.cur.signups} prev={d.prev.signups} series={spark('visitors')} color="#16a34a" />
-        <Kpi title="Key actions" value={nf(d.cur.actions)} sub="bills, payments, messages…" cur={d.cur.actions} prev={d.prev.actions} series={spark('clicks')} color="#0ea5e9" />
-        <Kpi title="Errors / bugs" value={nf(d.cur.errors)} cur={d.cur.errors} prev={d.prev.errors} series={spark('errors')} color="#ef4444" invert />
+        <Kpi onOpen={() => go('activity', { type: 'pageview' })} title="Visitors" value={nf(d.cur.visitors)} sub={`${nf(d.cur.sessions)} sessions`} cur={d.cur.visitors} prev={d.prev.visitors} series={spark('visitors')} color="#0d9488" />
+        <Kpi onOpen={() => go('activity', { type: 'pageview' })} title="Page views" value={nf(d.cur.pageviews)} sub={d.cur.visitors ? `${(d.cur.pageviews / d.cur.visitors).toFixed(1)} per visitor` : ''} cur={d.cur.pageviews} prev={d.prev.pageviews} series={spark('pageviews')} color="#6366f1" />
+        <Kpi onOpen={() => go('activity', { type: 'click' })} title="Clicks" value={nf(d.cur.clicks)} cur={d.cur.clicks} prev={d.prev.clicks} series={spark('clicks')} color="#f59e0b" />
+        <Kpi onOpen={() => go('activity', { type: 'action', text: 'signup' })} title="Sign-ups" value={nf(d.cur.signups)} sub={`${nf(d.cur.demos)} demo starts`} cur={d.cur.signups} prev={d.prev.signups} series={spark('visitors')} color="#16a34a" />
+        <Kpi onOpen={() => go('activity', { type: 'action' })} title="Key actions" value={nf(d.cur.actions)} sub="bills, payments, messages…" cur={d.cur.actions} prev={d.prev.actions} series={spark('clicks')} color="#0ea5e9" />
+        <Kpi onOpen={() => go('errors')} title="Errors / bugs" value={nf(d.cur.errors)} cur={d.cur.errors} prev={d.prev.errors} series={spark('errors')} color="#ef4444" invert />
       </div>
 
       <div className="a-grid two">
@@ -115,18 +117,18 @@ function OverviewTab({ days }: { days: number }) {
         <section className="card">
           <div className="card-title"><h3>Visitor journey</h3></div>
           <ol className="a-funnel">{d.funnel.map((f, i) => (
-            <li key={f.label}><div className="a-bar-top"><span>{f.label}</span><b>{nf(f.n)}{i > 0 && d.funnel[i - 1].n ? <small> · {Math.round((f.n / d.funnel[i - 1].n) * 100)}%</small> : null}</b></div><div className="a-bar big"><i style={{ width: `${Math.max(2, (f.n / top) * 100)}%`, opacity: 1 - i * 0.14 }} /></div></li>
+            <li key={f.label}><button type="button" className="a-row" onClick={() => go('activity', { type: ['pageview', 'action', 'action', 'pageview', 'action'][i] })} title="Show these events"><div className="a-bar-top"><span>{f.label}</span><b>{nf(f.n)}{i > 0 && d.funnel[i - 1].n ? <small> · {Math.round((f.n / d.funnel[i - 1].n) * 100)}%</small> : null}</b></div><div className="a-bar big"><i style={{ width: `${Math.max(2, (f.n / top) * 100)}%`, opacity: 1 - i * 0.14 }} /></div></button></li>
           ))}</ol>
         </section>
       </div>
 
       <div className="a-grid three">
-        <section className="card"><div className="card-title"><h3>Top screens</h3></div><Bars rows={d.pages} a="views" b="visitors" /></section>
-        <section className="card"><div className="card-title"><h3>Most clicked</h3></div><Bars rows={d.clicks} a="n" color="#f59e0b" /></section>
-        <section className="card"><div className="card-title"><h3>Where visitors come from</h3></div><Bars rows={d.sources} a="visitors" b="signups" color="#6366f1" /></section>
-        <section className="card"><div className="card-title"><h3>Features used</h3></div><Bars rows={d.actions.filter((a) => !['signup_open', 'login_open'].includes(a.name))} a="n" color="#16a34a" /></section>
-        <section className="card"><div className="card-title"><h3>Devices</h3></div><Donut rows={d.devices} /></section>
-        <section className="card"><div className="card-title"><h3>Browsers</h3></div><Bars rows={d.browsers} a="n" color="#64748b" /></section>
+        <section className="card"><div className="card-title"><h3>Top screens</h3></div><Bars rows={d.pages} a="views" b="visitors" onPick={(n) => go('activity', { type: 'pageview', text: n })} /></section>
+        <section className="card"><div className="card-title"><h3>Most clicked</h3></div><Bars rows={d.clicks} a="n" color="#f59e0b" onPick={(n) => go('activity', { type: 'click', text: n })} /></section>
+        <section className="card"><div className="card-title"><h3>Where visitors come from</h3></div><Bars rows={d.sources} a="visitors" b="signups" color="#6366f1" onPick={(n) => go('activity', { text: n })} /></section>
+        <section className="card"><div className="card-title"><h3>Features used</h3></div><Bars rows={d.actions.filter((a) => !['signup_open', 'login_open'].includes(a.name))} a="n" color="#16a34a" onPick={(n) => go('activity', { type: 'action', text: n })} /></section>
+        <section className="card"><div className="card-title"><h3>Devices</h3></div><Donut rows={d.devices} onPick={(n) => go('activity', { text: n })} /></section>
+        <section className="card"><div className="card-title"><h3>Browsers</h3></div><Bars rows={d.browsers} a="n" color="#64748b" onPick={(n) => go('activity', { text: n })} /></section>
       </div>
 
       <section className="card">
@@ -205,16 +207,23 @@ function ErrorsTab({ days }: { days: number }) {
   )
 }
 
-function ActivityTab() {
-  const [type, setType] = useState('')
+function ActivityTab({ focus, clear }: { focus: Focus; clear: () => void }) {
+  const [type, setType] = useState(focus.type ?? '')
+  const [text, setText] = useState(focus.text ?? '')
   const q = useQuery({ queryKey: ['admin', 'events', type], queryFn: () => api<any[]>(`/admin/events?type=${type}`), refetchInterval: 5_000 })
+  const needle = text.trim().toLowerCase()
+  const rows = (q.data ?? []).filter((e) => !needle || [e.name, e.source, e.campaign, e.device, e.browser, e.path].some((v) => String(v ?? '').toLowerCase().includes(needle)))
   return (
     <section className="card">
       <div className="card-title"><h3>Live activity <span className="live-dot" /></h3>
         <select value={type} onChange={(e) => setType(e.target.value)} style={{ width: 'auto' }} aria-label="Filter"><option value="">All events</option>{['pageview', 'click', 'action', 'error', 'api_error', 'perf'].map((t) => <option key={t} value={t}>{label(t)}</option>)}</select></div>
-      {q.isLoading ? <Spinner /> : (
+      <div className="row" style={{ marginBottom: 10 }}>
+        <input type="search" className="search" style={{ flex: 1 }} placeholder="Filter by name, source, device, browser…" aria-label="Filter events" value={text} onChange={(e) => setText(e.target.value)} />
+        {(type || text) && <button className="btn" onClick={() => { setType(''); setText(''); clear() }}>Clear filters</button>}
+      </div>
+      {q.isLoading ? <Spinner /> : !rows.length ? <p className="muted">No events match.</p> : (
         <div className="table-wrap"><table className="table a-table"><thead><tr><th>When</th><th>Type</th><th>Name</th><th>Visitor</th><th>Source</th><th>Device</th></tr></thead>
-          <tbody>{q.data!.map((e) => <tr key={e.id}><td className="muted small">{ago(e.ts)}</td><td><span className={'tag t-' + e.type}>{label(e.type)}</span></td><td>{e.name ?? '–'}</td><td><code className="a-code">{e.visitor}</code></td><td>{e.campaign ? <>{e.source} <code className="a-code">{e.campaign}</code></> : e.source}</td><td className="muted small">{e.device} · {e.browser}</td></tr>)}</tbody></table></div>
+          <tbody>{rows.map((e) => <tr key={e.id}><td className="muted small">{ago(e.ts)}</td><td><span className={'tag t-' + e.type}>{label(e.type)}</span></td><td>{e.name ?? '–'}</td><td><code className="a-code">{e.visitor}</code></td><td>{e.campaign ? <>{e.source} <code className="a-code">{e.campaign}</code></> : e.source}</td><td className="muted small">{e.device} · {e.browser}</td></tr>)}</tbody></table></div>
       )}
     </section>
   )
@@ -223,6 +232,8 @@ function ActivityTab() {
 export function AdminPage() {
   const [sub, setSub] = useState<Sub>('overview')
   const [days, setDays] = useState(7)
+  const [focus, setFocus] = useState<Focus>({})
+  const go: Go = (to, f) => { setFocus(f ?? {}); setSub(to); window.scrollTo({ top: 0, behavior: 'smooth' }) }
   const qc = useQueryClient()
   const live = useQuery({ queryKey: ['admin', 'overview', days], queryFn: () => api<Overview>(`/admin/overview?days=${days}`), refetchInterval: 15_000 })
   return (
@@ -233,11 +244,11 @@ export function AdminPage() {
           <div className="seg" role="group" aria-label="Date range">{RANGES.map(([d, l]) => <button key={d} className={days === d ? 'on' : ''} onClick={() => setDays(d)}>{l}</button>)}</div>
           <button className="btn" onClick={() => qc.invalidateQueries({ queryKey: ['admin'] })}>Refresh</button></div>
       </div>
-      <nav className="a-tabs" aria-label="Admin sections">{([['overview', 'Overview'], ['campaigns', 'Campaign links'], ['errors', `Bugs${live.data?.cur.errors ? ` (${live.data.cur.errors})` : ''}`], ['activity', 'Live activity']] as [Sub, string][]).map(([k, l]) => <button key={k} className={sub === k ? 'on' : ''} onClick={() => setSub(k)}>{l}</button>)}</nav>
-      {sub === 'overview' && <OverviewTab days={days} />}
+      <nav className="a-tabs" aria-label="Admin sections">{([['overview', 'Overview'], ['campaigns', 'Campaign links'], ['errors', `Bugs${live.data?.cur.errors ? ` (${live.data.cur.errors})` : ''}`], ['activity', 'Live activity']] as [Sub, string][]).map(([k, l]) => <button key={k} className={sub === k ? 'on' : ''} onClick={() => go(k)}>{l}</button>)}</nav>
+      {sub === 'overview' && <OverviewTab days={days} go={go} />}
       {sub === 'campaigns' && <CampaignsTab />}
       {sub === 'errors' && <ErrorsTab days={days} />}
-      {sub === 'activity' && <ActivityTab />}
+      {sub === 'activity' && <ActivityTab key={JSON.stringify(focus)} focus={focus} clear={() => setFocus({})} />}
     </div>
   )
 }

@@ -30,20 +30,21 @@ export function estimate(p: PlanRow, units: number, yearly: boolean): number | n
   if (p.kind === 'per_unit') return yearly ? null : Math.max(units * (p.per_unit_price ?? 0), p.min_monthly ?? 0)
   return yearly ? p.yearly_price : p.monthly_price
 }
-function priceLine(p: PlanRow, yearly: boolean) {
-  if (p.kind === 'free') return 'KSh 0'
-  if (p.kind === 'custom') return 'Contact us'
-  if (p.kind === 'per_unit') return `${kes(p.per_unit_price ?? 0)} / unit`
+function priceParts(p: PlanRow, yearly: boolean): { big: string; unit: string } {
+  if (p.kind === 'free') return { big: 'KSh 0', unit: 'forever' }
+  if (p.kind === 'custom') return { big: 'Custom', unit: 'priced for your size' }
+  if (p.kind === 'per_unit') return { big: kes(p.per_unit_price ?? 0), unit: 'per unit, per month' }
   const v = yearly ? p.yearly_price : p.monthly_price
-  return v === null ? 'n/a' : kes(v)
+  return v === null ? { big: 'n/a', unit: '' } : { big: kes(v), unit: yearly ? 'per year' : 'per month' }
 }
 const details = (p: PlanRow) => [
-  p.kind === 'per_unit' ? `Minimum ${kes(p.min_monthly ?? 0)} a month, billed monthly` : null,
+  p.kind === 'per_unit' ? `Minimum ${kes(p.min_monthly ?? 0)} a month` : null,
+  p.kind === 'per_unit' ? 'Billed monthly only' : null,
   p.unit_limit ? `Up to ${p.unit_limit} units` : p.kind === 'free' ? null : 'No unit limit',
   p.sms_included ? `${p.sms_included} SMS a month included` : null,
 ].filter(Boolean) as string[]
 
-export function PricingTable({ units, current, compact }: { units?: number; current?: string | null; compact?: boolean }) {
+export function PricingTable({ units, current, compact, onChoose }: { units?: number; current?: string | null; compact?: boolean; onChoose?: (planId: string) => void }) {
   const q = usePlans()
   const [yearly, setYearly] = useState(false)
   const [calc, setCalc] = useState(units ?? 12)
@@ -51,33 +52,41 @@ export function PricingTable({ units, current, compact }: { units?: number; curr
   if (q.error || !q.data) return <p className="muted">Prices could not be loaded. Try again shortly.</p>
   const { plans, prices_include_vat } = q.data
   const fits = plans.map((p) => ({ p, amount: estimate(p, calc, yearly) })).filter((x) => x.amount !== null && x.p.kind !== 'custom') as { p: PlanRow; amount: number }[]
-  const best = fits.length ? fits.reduce((a, b) => (b.amount < a.amount ? b : a)) : null
+  const best = fits.length && calc > 0 ? fits.reduce((a, b) => (b.amount < a.amount ? b : a)) : null
   return (
     <div className="pricing">
       <div className="price-toggle" role="group" aria-label="Billing period">
-        <button className={!yearly ? 'on' : ''} onClick={() => setYearly(false)}>Monthly</button>
-        <button className={yearly ? 'on' : ''} onClick={() => setYearly(true)}>Yearly</button>
+        <button type="button" className={!yearly ? 'on' : ''} aria-pressed={!yearly} onClick={() => setYearly(false)}>Monthly</button>
+        <button type="button" className={yearly ? 'on' : ''} aria-pressed={yearly} onClick={() => setYearly(true)}>Yearly <small>2 months free</small></button>
       </div>
-      <div className="l-grid price-grid">
-        {plans.map((p) => (
-          <div key={p.id} className={`l-card price-card${current === p.id ? ' current' : ''}${best?.p.id === p.id ? ' best' : ''}`}>
-            <h3>{p.name}{current === p.id && <em> · your plan</em>}</h3>
-            <div className="price-amt">{priceLine(p, yearly)}{(p.kind === 'fixed' || p.kind === 'per_unit') && !(p.kind === 'per_unit') && <small>{yearly ? ' / year' : ' / month'}</small>}{p.kind === 'per_unit' && <small> / month</small>}</div>
-            <ul>{details(p).map((d) => <li key={d}>{d}</li>)}</ul>
-          </div>
-        ))}
+      <div className="price-grid">
+        {plans.map((p) => {
+          const { big, unit } = priceParts(p, yearly)
+          const isBest = best?.p.id === p.id && !compact
+          const cantYearly = yearly && p.kind === 'per_unit'
+          return (
+            <div key={p.id} className={`price-card${current === p.id ? ' current' : ''}${isBest ? ' best' : ''}`}>
+              {isBest && <span className="price-badge">Best value for {calc} units</span>}
+              {current === p.id && <span className="price-badge you">Your plan</span>}
+              <h3>{p.name}</h3>
+              <div className="price-amt"><span>{big}</span><small>{unit}</small></div>
+              <ul>{details(p).map((d) => <li key={d}>{d}</li>)}</ul>
+              {onChoose && <button type="button" className={`btn ${isBest ? 'primary' : ''} block`} onClick={() => onChoose(p.id)}>{p.kind === 'custom' ? 'Talk to us' : p.kind === 'free' ? 'Start free' : 'Choose ' + p.name}</button>}
+              {cantYearly && <p className="muted small">Billed monthly only.</p>}
+            </div>
+          )
+        })}
       </div>
       {!compact && (
         <div className="price-calc">
-          <label>How many units do you manage?
-            <input type="number" min={1} max={5000} value={calc} onChange={(e) => setCalc(Math.max(0, Math.floor(Number(e.target.value) || 0)))} />
-          </label>
+          <label htmlFor="units-calc">How many units do you manage?</label>
+          <input id="units-calc" type="number" min={1} max={5000} inputMode="numeric" value={calc || ''} onChange={(e) => setCalc(Math.max(0, Math.floor(Number(e.target.value) || 0)))} />
           {calc > 0 && (best
             ? <p>For <b>{calc}</b> units the lowest price is <b>{best.p.name}</b> at <b>{kes(best.amount)}</b> {yearly ? 'a year' : 'a month'}.</p>
-            : <p>For {calc} units, contact us for an Enterprise quote.</p>)}
+            : <p>For {calc} units we will quote you an Enterprise price.</p>)}
         </div>
       )}
-      <p className="muted price-note">Prices are in Kenya shillings{prices_include_vat ? ' and include VAT' : ', VAT not included'}. This is an estimate: the final plan and price are confirmed when your application is approved, and you pay by M-Pesa. {LIVE ? '' : 'Sample prices shown in the demo.'}</p>
+      <p className="price-note">Prices are in Kenya shillings{prices_include_vat ? ' and include VAT' : ', VAT not included'}. This is an estimate: the final plan and price are confirmed when your application is approved, and you pay by M-Pesa. {LIVE ? '' : 'Sample prices shown in the demo.'}</p>
     </div>
   )
 }

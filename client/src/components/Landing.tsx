@@ -193,7 +193,7 @@ export function Landing({ onDone }: { onDone: () => void }) {
       <section id="pricing" className="l-section">
         <h2>Simple pricing</h2>
         <p className="l-sub">Start free with up to 3 units. Pay by M-Pesa. No card needed.</p>
-        <PricingTable />
+        <PricingTable onChoose={() => open('signup')} />
         <div className="cta center"><button className="btn primary lg" onClick={() => open('signup')}>{LIVE ? 'Apply for my app' : 'Get started'}</button></div>
       </section>
 

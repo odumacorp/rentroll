@@ -11,6 +11,7 @@ import { PlansPage } from './components/Plans'
 import { TenantsPage } from './components/Tenants'
 import { UnitPanel } from './components/UnitPanel'
 import { BlockedScreen, StatusBanner, VerifyScreen, type LiveMe } from './components/LiveStatus'
+import { ApplyScreen } from './components/Apply'
 import { LIVE } from './live'
 
 type Tab = 'home' | 'bills' | 'tenants' | 'properties' | 'plans' | 'settings'
@@ -30,9 +31,9 @@ export default function App() {
   }, [qc])
 
   // an admin account never uses the landlord app: send it to the admin console
-  const me = useQuery({ queryKey: ['me'], queryFn: async () => (LIVE ? { is_admin: false, ...(await api<LiveMe>('/auth/me')) } as { is_admin: boolean } & Partial<LiveMe> : api<{ is_admin: boolean }>('/auth/me')), enabled: authed, staleTime: LIVE ? 30_000 : 5 * 60_000 })
+  const me = useQuery({ queryKey: ['me'], queryFn: async () => (LIVE ? { is_admin: false, ...(await api<LiveMe>('/auth/me')) } as { is_admin: boolean } & Partial<LiveMe> : api<{ is_admin: boolean }>('/auth/me')), enabled: authed, staleTime: LIVE ? 30_000 : 5 * 60_000, refetchInterval: (q) => (LIVE && ['pending_approval', 'pending_verification'].includes((q.state.data as Partial<LiveMe> | undefined)?.org?.status ?? '') ? 30_000 : false) })
   const status = (me.data as Partial<LiveMe> | undefined)?.org?.status
-  const open = !LIVE || (!!status && !['pending_verification', 'suspended', 'rejected', 'closed'].includes(status)) // the data endpoints answer 403 otherwise
+  const open = !LIVE || (!!status && !['pending_verification', 'pending_approval', 'suspended', 'rejected', 'closed'].includes(status)) // the data endpoints answer 403 otherwise
   useEffect(() => { if (me.data?.is_admin) adoptAdminSession(getToken()!) }, [me.data])
   const props = useQuery({ queryKey: ['buildings'], queryFn: () => api<{ current: number; buildings: PropertyRow[] }>('/buildings'), enabled: authed && me.data?.is_admin === false && open })
   const switchTo = (id: number) => {
@@ -53,6 +54,7 @@ export default function App() {
   if (!authed) return <Landing onDone={() => setAuthed(true)} />
   if (!me.data || me.data.is_admin) return <div className="spinner">Loading…</div>
   if (LIVE && status === 'pending_verification') return <VerifyScreen me={me.data as LiveMe} />
+  if (LIVE && status === 'pending_approval') return <ApplyScreen name={(me.data as LiveMe).user.name} />
   if (LIVE && status && ['suspended', 'rejected', 'closed'].includes(status)) return <BlockedScreen me={me.data as LiveMe} />
   const openUnit = (id: number | null) => setUnitId(id)
   const goTab = (t: Tab) => { setUnitId(null); setTab(t) } // the unit panel belongs to the page it was opened from
