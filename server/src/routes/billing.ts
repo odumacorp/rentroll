@@ -36,7 +36,7 @@ function makeDraft(unit: any, lease: any, building: any): BillDraft {
     unit_id: unit.id, rent: lease.monthly_rent,
     water: { mode: unit.water_mode, prev: last.water, curr: null, rate: building.water_rate, flat: unit.water_flat },
     electricity: { mode: unit.elec_mode, prev: last.electricity, curr: null, rate: building.electricity_rate, flat: unit.elec_flat },
-    custom: [],
+    custom: lease.garbage > 0 ? [{ description: 'Garbage collection', amount: lease.garbage }] : [],
   }
 }
 

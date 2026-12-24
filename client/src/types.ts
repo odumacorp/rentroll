@@ -27,7 +27,7 @@ export interface BuildingResponse { blanks: Blank[];
 export interface Tenant { group_id?: number | null; id: number; name: string; phone: string | null; email: string | null; national_id: string | null }
 export interface Lease {
   id: number; unit_id: number; tenant_id: number; start_date: string; end_date: string | null
-  monthly_rent: number; deposit: number; active: number
+  monthly_rent: number; deposit: number; garbage?: number; active: number
   moved_out_on?: string | null; deposit_refunded?: number; deposit_deductions?: number; move_out_note?: string | null
 }
 export interface BillItem {

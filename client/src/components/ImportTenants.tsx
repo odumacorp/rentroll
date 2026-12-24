@@ -21,7 +21,7 @@ export function ImportTenantsModal({ onClose }: { onClose: () => void }) {
     if (!rows.length) { setErr('No rows found. Make sure the first row has column names.'); return }
     const header = looksLikeHeader(rows[0])
     setErr(''); setCheck(null); setData(rows); setHasHeader(header)
-    setMap(header ? guessMapping(rows[0]) : { name: 0, phone: 1, email: 2, national_id: -1, group: -1, unit: -1, rent: -1, deposit: -1, start_date: -1 })
+    setMap(header ? guessMapping(rows[0]) : { name: 0, phone: 1, email: 2, national_id: -1, group: -1, unit: -1, rent: -1, deposit: -1, garbage: -1, paid: -1, start_date: -1 })
   }
   const onFile = async (f?: File) => { if (!f) return; try { load(await readFileRows(f)) } catch (e: any) { setErr(e.message || 'Could not read that file') } }
 
@@ -62,7 +62,7 @@ export function ImportTenantsModal({ onClose }: { onClose: () => void }) {
             <button className="btn primary" disabled={!paste.trim()} onClick={() => load(parseDelimited(paste))}>Continue</button>
             <button className="btn ghost" onClick={download}>Download template</button>
           </div>
-          <p className="muted small">Columns: Name (required), Phone, Email, National ID, Group, Unit, Rent, Deposit, Start date. If you fill Unit, the tenant is also moved into that vacant unit in the current property; Rent is needed unless the unit has a price. Existing tenants are never changed or deleted.</p>
+          <p className="muted small">Columns: Name (required), Phone, Email, National ID, Group, Unit, Rent, Deposit, Garbage fee (optional), Total paid (deposit + rent + garbage received, recorded as cash), Start date. If you fill Unit, the tenant is also moved into that vacant unit in the current property; Rent is needed unless the unit has a price. Existing tenants are never changed or deleted.</p>
         </>
       )}
       {data && map && !check && (

@@ -35,10 +35,17 @@ export function AssignTenantModal({ unit, listPrice, onClose }: { unit: UnitRow;
   const rent = rentEdit ?? String(listPrice ?? '')
   const [depositEdit, setDeposit] = useState<string | null>(null)
   const deposit = depositEdit ?? rent
+  const [garbage, setGarbage] = useState('')
+  const [paid, setPaid] = useState('')
+  const [method, setMethod] = useState<'cash' | 'mpesa' | 'bank'>('cash')
+  const [code, setCode] = useState('')
+  const dueNow = (parseNum(rent) ?? 0) + (parseNum(deposit) ?? 0) + (parseNum(garbage) ?? 0)
+  const paidNow = parseNum(paid) ?? 0
   const save = useMutation({
     mutationFn: () => api(`/units/${unit.id}/lease`, { body: {
       ...(mode === 'existing' ? { tenant_id: Number(existing) } : { tenant: { ...t, email: t.email || undefined } }),
-      start_date: start, end_date: end || null, monthly_rent: parseNum(rent) ?? 0, deposit: parseNum(deposit) ?? 0,
+      start_date: start, end_date: end || null, monthly_rent: parseNum(rent) ?? 0, deposit: parseNum(deposit) ?? 0, garbage: parseNum(garbage) ?? 0,
+      paid: paidNow, paid_method: method, paid_reference: method === 'mpesa' ? code : null,
     } }),
     onSuccess: () => { qc.invalidateQueries(); toast(`Tenant assigned to ${unit.label}`); onClose() },
   })
@@ -58,7 +65,21 @@ export function AssignTenantModal({ unit, listPrice, onClose }: { unit: UnitRow;
         <Field label="End date"><input type="date" value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
         <Field label="Monthly rent (KES)" hint={listPrice === null ? undefined : `Unit price: ${money(listPrice)}`}><input inputMode="decimal" value={rent} onChange={(e) => setRent(e.target.value)} /></Field>
         <Field label="Deposit held (KES)" hint="Defaults to one month's rent"><input inputMode="decimal" value={deposit} onChange={(e) => setDeposit(e.target.value)} /></Field>
+        <Field label="Garbage fee per month (KES)" hint="Optional. Added to every bill"><input inputMode="decimal" value={garbage} onChange={(e) => setGarbage(e.target.value)} placeholder="0" /></Field>
       </div>
+      <h4>Paid at move-in</h4>
+      <div className="grid2">
+        <Field label="Total paid (KES)" hint={`Due now: ${money(dueNow)} (rent + deposit${parseNum(garbage) ? ' + garbage' : ''})`}><input inputMode="decimal" value={paid} onChange={(e) => setPaid(e.target.value)} placeholder="0" /></Field>
+        <Field label="Paid by"><select value={method} onChange={(e) => setMethod(e.target.value as any)}><option value="cash">Cash</option><option value="mpesa">M-Pesa</option><option value="bank">Bank</option></select></Field>
+        {method === 'mpesa' && paidNow > (parseNum(deposit) ?? 0) && <Field label="M-Pesa code"><input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="SGH7K2LMNP" /></Field>}
+      </div>
+      {paidNow > 0 && (
+        <p className="muted small">
+          {paidNow < (parseNum(deposit) ?? 0) ? `The deposit is only part paid (${money(paidNow)} of ${money(parseNum(deposit) ?? 0)}). ` : ''}
+          The deposit is held for the tenant and is not counted as rent. {paidNow > (parseNum(deposit) ?? 0) ? `${money(paidNow - (parseNum(deposit) ?? 0))} is recorded as a payment and applied to the first bill. ` : ''}
+          {paidNow < dueNow ? `Still to pay: ${money(dueNow - paidNow)}.` : paidNow > dueNow ? `${money(paidNow - dueNow)} extra is kept as credit.` : 'Paid in full.'}
+        </p>
+      )}
       <ErrorBox error={save.error} />
     </Modal>
   )
@@ -72,10 +93,11 @@ export function EditTenancyModal({ d, onClose }: { d: UnitDetail; onClose: () =>
   const [end, setEnd] = useState(lease.end_date ?? '')
   const [rent, setRent] = useState(String(lease.monthly_rent))
   const [deposit, setDeposit] = useState(String(lease.deposit))
+  const [garbage, setGarbage] = useState(String(lease.garbage ?? 0))
   const save = useMutation({
     mutationFn: async () => {
       await api(`/tenants/${tenant.id}`, { method: 'PUT', body: { ...t, email: t.email } })
-      await api(`/leases/${lease.id}`, { method: 'PUT', body: { start_date: start, end_date: end || null, monthly_rent: parseNum(rent) ?? 0, deposit: parseNum(deposit) ?? 0 } })
+      await api(`/leases/${lease.id}`, { method: 'PUT', body: { start_date: start, end_date: end || null, monthly_rent: parseNum(rent) ?? 0, deposit: parseNum(deposit) ?? 0, garbage: parseNum(garbage) ?? 0 } })
     },
     onSuccess: () => { qc.invalidateQueries(); toast('Saved'); onClose() },
   })
@@ -88,6 +110,7 @@ export function EditTenancyModal({ d, onClose }: { d: UnitDetail; onClose: () =>
         <Field label="End date"><input type="date" value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
         <Field label="Monthly rent (KES)" hint="Applies to future bills"><input inputMode="decimal" value={rent} onChange={(e) => setRent(e.target.value)} /></Field>
         <Field label="Deposit held (KES)"><input inputMode="decimal" value={deposit} onChange={(e) => setDeposit(e.target.value)} /></Field>
+        <Field label="Garbage fee per month (KES)" hint="Optional. Applies to future bills"><input inputMode="decimal" value={garbage} onChange={(e) => setGarbage(e.target.value)} /></Field>
       </div>
       <ErrorBox error={save.error} />
     </Modal>

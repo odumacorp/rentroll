@@ -626,3 +626,28 @@ describe('tenant import', () => {
     assert.equal((await api.call('POST', '/tenants/import', { rows: [] }, { token: B })).status, 400)
   })
 })
+
+describe('move-in: deposit, garbage fee and amount paid', () => {
+  let unitId = 0
+  before(() => {
+    const bid = (api.sql.prepare("SELECT b.id FROM buildings b JOIN landlords l ON l.id = b.landlord_id WHERE l.email = 'other@example.test' ORDER BY b.id LIMIT 1").get() as any).id
+    unitId = Number(api.sql.prepare("INSERT INTO units (building_id, label, floor, position) VALUES (?, 'MV1', 0, 91)").run(bid).lastInsertRowid)
+  })
+  test('garbage fee lands on the draft bill and the amount paid beyond the deposit becomes credit', async () => {
+    const r = await api.call('POST', `/units/${unitId}/lease`, { tenant: { name: 'Move In' }, start_date: iso(today), monthly_rent: 10000, deposit: 10000, garbage: 300, paid: 20300 }, { token: B }); ok(r)
+    assert.equal(r.body.garbage, 300)
+    const d = await api.call('GET', `/units/${unitId}/draft`, undefined, { token: B }); ok(d)
+    assert.deepEqual(d.body.draft.custom, [{ description: 'Garbage collection', amount: 300 }])
+    const u = (await api.call('GET', `/units/${unitId}`, undefined, { token: B })).body
+    const credit = (u.payments ?? []).reduce((s: number, p: any) => s + p.amount, 0)
+    assert.equal(credit, 10300) // 20,300 paid minus the 10,000 deposit that is held
+  })
+  test('deposit is not counted when only the deposit is paid, and M-Pesa needs a code', async () => {
+    const u2 = Number(api.sql.prepare("INSERT INTO units (building_id, label, floor, position) SELECT building_id, 'MV2', 0, 92 FROM units WHERE id = ?").run(unitId).lastInsertRowid)
+    const r = await api.call('POST', `/units/${u2}/lease`, { tenant: { name: 'Deposit Only' }, start_date: iso(today), monthly_rent: 5000, deposit: 5000, paid: 5000 }, { token: B }); ok(r)
+    const u = (await api.call('GET', `/units/${u2}`, undefined, { token: B })).body
+    assert.equal((u.payments ?? []).length, 0)
+    const u3 = Number(api.sql.prepare("INSERT INTO units (building_id, label, floor, position) SELECT building_id, 'MV3', 0, 93 FROM units WHERE id = ?").run(unitId).lastInsertRowid)
+    assert.equal((await api.call('POST', `/units/${u3}/lease`, { tenant: { name: 'No Code' }, start_date: iso(today), monthly_rent: 5000, deposit: 0, paid: 5000, paid_method: 'mpesa' }, { token: B })).status, 400)
+  })
+})

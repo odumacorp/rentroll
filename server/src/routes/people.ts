@@ -50,7 +50,7 @@ peopleRouter.post('/tenants', wrap((req, res) => {
 const importRow = z.object({
   name: z.string().trim().default(''), phone: z.string().trim().default(''), email: z.string().trim().default(''),
   national_id: z.string().trim().default(''), group: z.string().trim().default(''), unit: z.string().trim().default(''),
-  rent: z.number().finite().min(0).nullish(), deposit: z.number().finite().min(0).nullish(), start_date: z.string().trim().default(''),
+  rent: z.number().finite().min(0).nullish(), deposit: z.number().finite().min(0).nullish(), garbage: z.number().finite().min(0).nullish(), paid: z.number().finite().min(0).nullish(), start_date: z.string().trim().default(''),
 })
 peopleRouter.post('/tenants/import', wrap((req, res) => {
   const b = z.object({ rows: z.array(importRow).min(1).max(1000), dry_run: z.boolean().default(false) }).parse(req.body)
@@ -60,7 +60,7 @@ peopleRouter.post('/tenants/import', wrap((req, res) => {
   const existingPhones = new Set((db.prepare('SELECT phone FROM tenants WHERE landlord_id = ? AND phone IS NOT NULL').all(lid) as any[]).map((r) => r.phone))
   const usedUnits = new Set<number>(), seenPhones = new Set<string>()
   const today = todayStr()
-  type Plan = { row: number; name: string; phone: string | null; email: string | null; national_id: string | null; group: string; unit: any | null; rent: number; deposit: number; start: string }
+  type Plan = { row: number; name: string; phone: string | null; email: string | null; national_id: string | null; group: string; unit: any | null; rent: number; deposit: number; garbage: number; paid: number; start: string }
   const plans: Plan[] = [], results: { row: number; status: 'ok' | 'error' | 'warning'; message: string }[] = []
   b.rows.forEach((r, i) => {
     const row = i + 1
@@ -83,7 +83,7 @@ peopleRouter.post('/tenants/import', wrap((req, res) => {
     if (phone && (existingPhones.has(phone) || seenPhones.has(phone))) warn.push('a tenant with this phone already exists (added anyway)')
     if (phone) seenPhones.add(phone)
     if (r.group && !groups.has(r.group.toLowerCase())) warn.push(`group "${r.group}" will be created`)
-    plans.push({ row, name: r.name, phone, email: r.email || null, national_id: r.national_id || null, group: r.group, unit, rent, deposit: r.deposit ?? 0, start: r.start_date || today })
+    plans.push({ row, name: r.name, phone, email: r.email || null, national_id: r.national_id || null, group: r.group, unit, rent, deposit: r.deposit ?? 0, garbage: r.garbage ?? 0, paid: r.paid ?? 0, start: r.start_date || today })
     results.push({ row, status: warn.length ? 'warning' : 'ok', message: [unit ? `assign to ${unit.label}` : '', ...warn].filter(Boolean).join('; ') })
   })
   const bad = results.filter((x) => x.status === 'error').length
@@ -96,7 +96,11 @@ peopleRouter.post('/tenants/import', wrap((req, res) => {
         if (!gid) { gid = Number(db.prepare('INSERT INTO tenant_groups (landlord_id, name) VALUES (?,?)').run(lid, p.group).lastInsertRowid); groups.set(p.group.toLowerCase(), gid) }
       }
       const tid = Number(db.prepare('INSERT INTO tenants (landlord_id, name, phone, email, national_id, group_id) VALUES (?,?,?,?,?,?)').run(lid, p.name, p.phone, p.email, p.national_id, gid).lastInsertRowid)
-      if (p.unit) db.prepare('INSERT INTO leases (unit_id, tenant_id, start_date, monthly_rent, deposit) VALUES (?,?,?,?,?)').run(p.unit.id, tid, p.start, p.rent, p.deposit)
+      if (p.unit) {
+        const lid2 = Number(db.prepare('INSERT INTO leases (unit_id, tenant_id, start_date, monthly_rent, deposit, garbage) VALUES (?,?,?,?,?,?)').run(p.unit.id, tid, p.start, p.rent, p.deposit, p.garbage).lastInsertRowid)
+        const beyond = round2(p.paid - p.deposit)
+        if (beyond > 0) applyPayment({ unitId: p.unit.id, leaseId: lid2, billId: null, amount: beyond, method: 'cash', reference: null, paidAt: today, note: 'Paid at move-in (imported)' })
+      }
     }
   })
   res.json({ imported: plans.length, skipped: bad, results })
@@ -211,6 +215,9 @@ const leaseBody = z.object({
   tenant: tenantBody.optional(),
   start_date: date, end_date: date.nullish().or(z.literal('')),
   monthly_rent: z.number().min(0), deposit: z.number().min(0),
+  garbage: z.number().min(0).default(0),   // optional monthly garbage fee, added to every bill
+  paid: z.number().min(0).default(0),      // total received at move-in (deposit + first rent + garbage)
+  paid_method: z.enum(['cash', 'bank', 'mpesa']).default('cash'), paid_reference: z.string().trim().nullish(),
 })
 peopleRouter.post('/units/:id/lease', wrap((req, res) => {
   const unit = ownedUnit(Number(req.params.id), req.auth.buildingId)
@@ -223,8 +230,18 @@ peopleRouter.post('/units/:id/lease', wrap((req, res) => {
     else if (b.tenant) tenantId = Number(db.prepare('INSERT INTO tenants (landlord_id, name, phone, email, national_id) VALUES (?,?,?,?,?)')
       .run(req.auth.landlordId, b.tenant.name, b.tenant.phone || null, b.tenant.email || null, b.tenant.national_id || null).lastInsertRowid)
     else throw new HttpError(400, 'Choose or enter a tenant')
-    const id = db.prepare('INSERT INTO leases (unit_id, tenant_id, start_date, end_date, monthly_rent, deposit) VALUES (?,?,?,?,?,?)')
-      .run(unit.id, tenantId, b.start_date, b.end_date || null, b.monthly_rent, b.deposit).lastInsertRowid
+    const id = db.prepare('INSERT INTO leases (unit_id, tenant_id, start_date, end_date, monthly_rent, deposit, garbage) VALUES (?,?,?,?,?,?,?)')
+      .run(unit.id, tenantId, b.start_date, b.end_date || null, b.monthly_rent, b.deposit, b.garbage).lastInsertRowid
+    // The deposit is held, not income: only what was paid beyond it is recorded as a payment (credit for the first bills).
+    const beyondDeposit = round2(b.paid - b.deposit)
+    if (beyondDeposit > 0) {
+      let ref = b.paid_reference || null
+      if (b.paid_method === 'mpesa') {
+        ref = (ref ?? '').toUpperCase()
+        if (!/^[A-Z0-9]{8,12}$/.test(ref)) throw new HttpError(400, 'Enter the M-Pesa transaction code (e.g. SGH7K2LMNP)')
+      }
+      applyPayment({ unitId: unit.id, leaseId: Number(id), billId: null, amount: beyondDeposit, method: b.paid_method, reference: ref, paidAt: todayStr(), note: 'Paid at move-in' })
+    }
     return db.prepare('SELECT * FROM leases WHERE id = ?').get(id)
   })
   res.json(lease)
@@ -233,9 +250,9 @@ peopleRouter.post('/units/:id/lease', wrap((req, res) => {
 peopleRouter.put('/leases/:id', wrap((req, res) => {
   const l = db.prepare('SELECT l.* FROM leases l JOIN units u ON u.id = l.unit_id WHERE l.id = ? AND u.building_id = ?').get(Number(req.params.id), req.auth.buildingId) as any
   if (!l) throw new HttpError(404, 'Lease not found')
-  const b = z.object({ start_date: date, end_date: date.nullish().or(z.literal('')), monthly_rent: z.number().min(0), deposit: z.number().min(0) }).parse(req.body)
+  const b = z.object({ start_date: date, end_date: date.nullish().or(z.literal('')), monthly_rent: z.number().min(0), deposit: z.number().min(0), garbage: z.number().min(0).optional() }).parse(req.body)
   if (b.end_date && b.end_date < b.start_date) throw new HttpError(400, 'Lease end is before its start')
-  db.prepare('UPDATE leases SET start_date=?, end_date=?, monthly_rent=?, deposit=? WHERE id=?').run(b.start_date, b.end_date || null, b.monthly_rent, b.deposit, l.id)
+  db.prepare('UPDATE leases SET start_date=?, end_date=?, monthly_rent=?, deposit=?, garbage=? WHERE id=?').run(b.start_date, b.end_date || null, b.monthly_rent, b.deposit, b.garbage ?? l.garbage, l.id)
   res.json({ ok: true })
 }))
 
@@ -253,8 +270,8 @@ peopleRouter.post('/leases/:id/transfer', wrap((req, res) => {
   const lease = tx(() => {
     db.prepare('UPDATE leases SET active = 0, moved_out_on = ?, end_date = ?, move_out_note = ? WHERE id = ?')
       .run(b.date, b.date, `Moved to unit ${to.label}; deposit carried over`, l.id)
-    const id = db.prepare('INSERT INTO leases (unit_id, tenant_id, start_date, end_date, monthly_rent, deposit) VALUES (?,?,?,?,?,?)')
-      .run(to.id, l.tenant_id, b.date, l.end_date && l.end_date > b.date ? l.end_date : null, b.monthly_rent, b.deposit).lastInsertRowid
+    const id = db.prepare('INSERT INTO leases (unit_id, tenant_id, start_date, end_date, monthly_rent, deposit, garbage) VALUES (?,?,?,?,?,?,?)')
+      .run(to.id, l.tenant_id, b.date, l.end_date && l.end_date > b.date ? l.end_date : null, b.monthly_rent, b.deposit, l.garbage ?? 0).lastInsertRowid
     db.prepare('UPDATE payments SET unit_id = ?, lease_id = ? WHERE unit_id = ? AND lease_id = ? AND bill_id IS NULL').run(to.id, id, l.unit_id, l.id)
     return db.prepare('SELECT * FROM leases WHERE id = ?').get(id)
   })

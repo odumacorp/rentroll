@@ -213,6 +213,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS blank_units (
 )`)
 
 // a deleted unit that has tenant or billing history is hidden, not erased, so those records survive
+if (!cols('leases').includes('garbage')) db.exec('ALTER TABLE leases ADD COLUMN garbage REAL NOT NULL DEFAULT 0') // optional monthly garbage fee, added to every bill
 if (!cols('units').includes('removed_at')) db.exec('ALTER TABLE units ADD COLUMN removed_at TEXT')
 
 if (!cols('units').includes('balcony')) db.exec('ALTER TABLE units ADD COLUMN balcony INTEGER') // NULL = follow the building design

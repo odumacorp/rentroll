@@ -1,6 +1,6 @@
 // Turns a spreadsheet file (.xlsx), a CSV/TSV file or pasted cells into tenant import rows.
 
-export type ImportField = 'name' | 'phone' | 'email' | 'national_id' | 'group' | 'unit' | 'rent' | 'deposit' | 'start_date'
+export type ImportField = 'name' | 'phone' | 'email' | 'national_id' | 'group' | 'unit' | 'rent' | 'deposit' | 'garbage' | 'paid' | 'start_date'
 export const IMPORT_FIELDS: { key: ImportField; label: string; words: string[] }[] = [
   { key: 'name', label: 'Name', words: ['name', 'full name', 'fullname', 'tenant', 'tenant name', 'names'] },
   { key: 'phone', label: 'Phone', words: ['phone', 'phone number', 'mobile', 'tel', 'telephone', 'contact', 'cell', 'msisdn', 'phone no'] },
@@ -10,6 +10,8 @@ export const IMPORT_FIELDS: { key: ImportField; label: string; words: string[] }
   { key: 'unit', label: 'Unit', words: ['unit', 'house', 'house no', 'unit no', 'room', 'apartment', 'flat', 'shop', 'unit number', 'house number'] },
   { key: 'rent', label: 'Rent', words: ['rent', 'monthly rent', 'amount', 'rent amount', 'price'] },
   { key: 'deposit', label: 'Deposit', words: ['deposit', 'security deposit'] },
+  { key: 'garbage', label: 'Garbage fee', words: ['garbage', 'trash', 'garbage fee', 'trash fee', 'garbage collection'] },
+  { key: 'paid', label: 'Total paid', words: ['paid', 'total paid', 'amount paid', 'paid at move in', 'received'] },
   { key: 'start_date', label: 'Start date', words: ['start date', 'start', 'move in', 'move-in', 'move in date', 'lease start', 'date'] },
 ]
 
@@ -75,10 +77,10 @@ export function buildRows(data: string[][], map: Record<ImportField, number>, ha
   const cell = (r: string[], k: ImportField) => (map[k] >= 0 ? (r[map[k]] ?? '').trim() : '')
   return (hasHeader ? data.slice(1) : data).map((r) => ({
     name: cell(r, 'name'), phone: fixPhone(cell(r, 'phone')), email: cell(r, 'email'), national_id: cell(r, 'national_id'),
-    group: cell(r, 'group'), unit: cell(r, 'unit'), rent: num(cell(r, 'rent')), deposit: num(cell(r, 'deposit')), start_date: isoDate(cell(r, 'start_date')),
+    group: cell(r, 'group'), unit: cell(r, 'unit'), rent: num(cell(r, 'rent')), deposit: num(cell(r, 'deposit')), garbage: num(cell(r, 'garbage')), paid: num(cell(r, 'paid')), start_date: isoDate(cell(r, 'start_date')),
   }))
 }
 
 export function templateCsv() {
-  return 'Name,Phone,Email,National ID,Group,Unit,Rent,Deposit,Start date\nJane Wanjiku,0712345678,jane@example.com,,Staff,A1,15000,15000,2026-01-01\n'
+  return 'Name,Phone,Email,National ID,Group,Unit,Rent,Deposit,Garbage fee,Total paid,Start date\nJane Wanjiku,0712345678,jane@example.com,,Staff,A1,15000,15000,300,30300,2026-01-01\n'
 }
