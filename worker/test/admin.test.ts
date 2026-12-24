@@ -343,6 +343,7 @@ describe('support tools', () => {
     assert.equal(mine.units, 3); assert.equal(mine.owner_email, l.email); assert.ok(mine.owner_name && mine.org_status && Array.isArray(mine.types))
     assert.ok(r.body.items.some((x: any) => x.source === 'application'), 'properties from pending applications are listed and marked as applied for')
     assert.ok(!/"(tenant|tenants|payments|bills)"/.test(JSON.stringify(r.body.items[0])), 'counts only')
+    assert.equal(mine.billing.state, 'trial'); assert.ok(mine.billing.next_payment_date, 'a trial shows when it ends')
     assert.equal((await call('GET', '/admin/properties')).status, 401)
     assert.equal((await call('GET', '/admin/properties', undefined, l.token)).status, 401, 'landlords cannot read it')
   })
@@ -359,6 +360,17 @@ describe('support tools', () => {
     assert.equal(r.body.invoice.amount_due, 1200)
     assert.equal((await call('POST', `/admin/orgs/${id}/invoice`, { plan: 'free', units: 9, period: 'monthly' }, S)).status, 400) // free is for 3 units
     assert.equal((await call('GET', `/admin/orgs/${id}/overview`, undefined, S)).body.invoices.length, 1)
+    // the properties list shows the account's payment standing: due, then overdue, suspended and paid
+    const stand = async () => (await call('GET', '/admin/properties', undefined, SUP)).body.items.find((x: any) => x.org_id === id).billing
+    let b = await stand(); assert.equal(b.state, 'due'); assert.equal(b.outstanding, 1200); assert.match(b.invoice_number, /^INV-/); assert.ok(b.due_date)
+    await env.CONTROL.prepare("UPDATE invoices SET due_date = '2020-01-01' WHERE org_id = ?").bind(id).run()
+    assert.equal((await stand()).state, 'overdue')
+    await env.CONTROL.prepare("UPDATE orgs SET status = 'suspended' WHERE id = ?").bind(id).run()
+    assert.equal((await stand()).state, 'suspended')
+    await env.CONTROL.prepare("UPDATE orgs SET status = 'active', period_end = '2030-01-31T00:00:00.000Z', plan_id = 'starter', billing_period = 'monthly' WHERE id = ?").bind(id).run()
+    await env.CONTROL.prepare("UPDATE invoices SET status = 'void' WHERE org_id = ?").bind(id).run()
+    b = await stand(); assert.equal(b.state, 'paid'); assert.equal(b.outstanding, 0); assert.equal(b.next_payment_amount, 1200); assert.match(b.next_payment_date, /^2030-01-31/)
+    await env.CONTROL.prepare("UPDATE orgs SET status = 'trial' WHERE id = ?").bind(id).run() // later tests expect the trial state
   })
   test('the workspace stays closed until the landlord grants access; then it opens, is audited, and closes when revoked', async () => {
     assert.equal((await call('POST', `/admin/orgs/${id}/support-session`, {}, SUP)).status, 403)

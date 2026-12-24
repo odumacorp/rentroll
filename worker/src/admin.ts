@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { checkPassword, randomHex, sha256 } from './crypto'
 import { statsRoutes } from './stats'
 import { audit, clientIp, fail, limited, now, orgCall, queueMessage, type C } from './lib'
-import { addDays, kes, loadPlans, priceFor, recommend, type Period } from './billing'
+import { addDays, kes, loadPlans, priceFor, recommend, type Period, type Plan } from './billing'
 import { applyConfirmedPayment, createInvoice, getPaymentDetails, getSetting, paymentRequestText } from './subscription'
 import { newTotpSecret, seal, totpUri, totpValid, unseal } from './totp'
 import type { Env } from './env'
@@ -454,20 +454,56 @@ const activeGrant = (env: Env, orgId: string) => env.CONTROL.prepare('SELECT id,
 
 statsRoutes(admin, need(...ALL), unitsOf)
 
-/** Every property across every landlord, with its owner. Counts only: no tenant names, phone numbers or amounts. */
+/** Where an account stands on paying RentRoll, worked out from its invoices and subscription period. Whole KES. */
+export interface Billing {
+  state: 'paid' | 'due' | 'overdue' | 'suspended' | 'trial' | 'free' | 'pending' | 'closed'
+  outstanding: number; due_date: string | null; invoice_number: string | null; invoice_kind: string | null
+  last_paid_amount: number | null; last_paid_on: string | null
+  next_payment_date: string | null; next_payment_amount: number | null; period: string | null; credit: number
+}
+function billingFor(o: any, open: any | undefined, last: any | undefined, units: number, plans: Map<string, Plan>, today: string): Billing {
+  const outstanding = open ? Math.max(0, open.amount_due - open.paid_amount) : 0
+  const base = { outstanding, due_date: open?.due_date ?? null, invoice_number: open?.number ?? null, invoice_kind: open?.kind ?? null,
+    last_paid_amount: last?.amount ?? null, last_paid_on: last?.at ?? null, period: o.billing_period ?? null, credit: o.credit_balance ?? 0 }
+  const plan = o.plan_id ? plans.get(o.plan_id) : undefined
+  const renewal = plan && o.billing_period ? priceFor(plan, units, o.billing_period) : null
+  const renewalAmount = renewal && 'amount' in renewal ? Math.max(0, renewal.amount - (o.credit_balance ?? 0)) : null
+  const mk = (state: Billing['state'], next_payment_date: string | null, next_payment_amount: number | null): Billing => ({ ...base, state, next_payment_date, next_payment_amount })
+  if (o.status === 'suspended') return mk('suspended', open?.due_date ?? null, outstanding || null)
+  if (['rejected', 'closed'].includes(o.status)) return mk('closed', null, null)
+  if (['pending_verification', 'pending_approval'].includes(o.status)) return mk('pending', null, null)
+  if (open) return mk(open.due_date < today || ['past_due', 'read_only'].includes(o.status) ? 'overdue' : 'due', open.due_date, outstanding)
+  if (['past_due', 'read_only'].includes(o.status)) return mk('overdue', o.period_end ?? null, renewalAmount)
+  if (o.status === 'awaiting_payment') return mk('due', null, null)
+  if (o.status === 'trial') return mk('trial', o.trial_ends_at ?? null, renewalAmount)
+  if (plan?.kind === 'free') return mk('free', null, 0)
+  return mk('paid', o.period_end ?? null, renewalAmount)
+}
+
+/** Every property across every landlord, with its owner and the account's payment standing. Counts and amounts only: no tenant names or phone numbers. */
 admin.get('/properties', need(...ALL), async (c) => {
-  const orgs = (await c.env.CONTROL.prepare(`SELECT ${orgRow}, o.plan_id, pl.name plan_name ${ownerJoin} LEFT JOIN plans pl ON pl.id = o.plan_id ORDER BY o.created_at DESC LIMIT 300`).all()).results as any[]
-  const apps = new Map(((await c.env.CONTROL.prepare('SELECT org_id, details FROM applications').all()).results as any[]).map((a) => [a.org_id, a.details]))
+  const orgs = (await c.env.CONTROL.prepare(`SELECT ${orgRow}, o.plan_id, o.billing_period, o.period_end, o.credit_balance, pl.name plan_name ${ownerJoin} LEFT JOIN plans pl ON pl.id = o.plan_id ORDER BY o.created_at DESC LIMIT 300`).all()).results as any[]
+  const apps = new Map(((await c.env.CONTROL.prepare('SELECT org_id, details, total_units FROM applications').all()).results as any[]).map((a) => [a.org_id, a]))
+  const plans = new Map((await loadPlans(c.env)).map((p) => [p.id, p]))
+  // the oldest unpaid invoice per account, and the latest confirmed payment
+  const open = new Map<string, any>()
+  for (const i of (await c.env.CONTROL.prepare("SELECT org_id, number, kind, amount_due, paid_amount, due_date FROM invoices WHERE status IN ('unpaid','part_paid') ORDER BY due_date DESC").all()).results as any[]) open.set(i.org_id, i)
+  const last = new Map<string, any>()
+  for (const p of (await c.env.CONTROL.prepare("SELECT org_id, amount_confirmed amount, COALESCE(reviewed_at, submitted_at) at FROM invoice_payments WHERE status = 'confirmed' ORDER BY COALESCE(reviewed_at, submitted_at) ASC").all()).results as any[]) last.set(p.org_id, p)
+  const today = new Date().toISOString().slice(0, 10)
   const items: any[] = []
   await Promise.all(orgs.map(async (o) => {
-    const base = { org_id: o.id, org_name: o.name, org_status: o.status, plan: o.plan_name ?? null, county: o.county, org_created_at: o.created_at, owner_name: o.owner_name, owner_email: o.owner_email, owner_phone: o.owner_phone }
     const ov = !['pending_verification', 'pending_approval', 'rejected'].includes(o.status) ? await unitsOf(c.env, o.id).catch(() => null) : null
+    const app = apps.get(o.id)
+    const orgUnits = ov?.buildings?.length ? ov.buildings.reduce((n: number, b: any) => n + b.units, 0) : (app?.total_units ?? o.approx_units ?? 0)
+    const billing = billingFor(o, open.get(o.id), last.get(o.id), orgUnits, plans, today)
+    const base = { org_id: o.id, org_name: o.name, org_status: o.status, plan: o.plan_name ?? null, county: o.county, org_created_at: o.created_at, owner_name: o.owner_name, owner_email: o.owner_email, owner_phone: o.owner_phone, org_units: orgUnits, billing }
     if (ov?.buildings?.length) {
       for (const b of ov.buildings) items.push({ ...base, key: `${o.id}:${b.id}`, source: 'workspace', name: b.name, location: b.location, address: b.address, currency: b.currency, floors: b.floors, units: b.units, occupied: b.occupied, types: b.types })
       return
     }
     let props: any[] = []
-    try { props = JSON.parse(apps.get(o.id) ?? '{}').properties ?? [] } catch { /* ignore */ }
+    try { props = JSON.parse(app?.details ?? '{}').properties ?? [] } catch { /* ignore */ }
     props.forEach((p, i) => {
       const types = Object.entries(p.units ?? {}).filter(([, n]) => Number(n) > 0).map(([type, count]) => ({ type, count: Number(count) }))
       items.push({ ...base, key: `${o.id}:app${i}`, source: 'application', name: p.name, location: p.area ?? null, address: null, currency: 'KES', floors: null, units: types.reduce((n, t) => n + t.count, 0), occupied: null, types })

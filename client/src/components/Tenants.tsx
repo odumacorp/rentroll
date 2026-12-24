@@ -6,6 +6,8 @@ import { fmtDate, money, parseNum, todayStr } from '../util'
 import { ImportTenantsModal } from './ImportTenants'
 import { NotifyModal } from './Notify'
 import { TenantFields } from './UnitForms'
+import { downloadCsv } from '../csv'
+import { QuickAddTenant } from './QuickAddTenant'
 import { ErrorBox, Field, Modal, Spinner, useToast } from './ui'
 
 const COLORS = ['#0ea5e9', '#16a34a', '#eab308', '#f97316', '#dc2626', '#8b5cf6', '#ec4899', '#64748b']
@@ -178,13 +180,7 @@ function TenantModal({ t, groups, onClose }: { t: Partial<TenantRow>; groups: Te
 
 type HistoryRow = Tenancy & { tenant_id: number; name: string; phone: string | null; email: string | null; national_id: string | null }
 
-function saveCsv(name: string, lines: unknown[][]) {
-  const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
-  const blob = new Blob([lines.map((l) => l.map(esc).join(',')).join('\n')], { type: 'text/csv' })
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob); a.download = `${name}-${todayStr()}.csv`; a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-}
+const saveCsv = (name: string, lines: unknown[][]) => downloadCsv(name, lines)
 
 function TenancyHistory() {
   const [search, setSearch] = useState('')
@@ -356,13 +352,8 @@ function History() {
 }
 
 function exportCsv(rows: TenantRow[]) {
-  const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
   const head = ['Name', 'Phone', 'Email', 'National ID', 'Property', 'Unit', 'Group', 'Monthly rent', 'Balance', 'Days overdue', 'Lease start', 'Lease end']
-  const lines = [head, ...rows.map((r) => [r.name, r.phone, r.email, r.national_id, r.building_name, r.unit_label, r.group_name, r.monthly_rent, r.balance, r.days_overdue, r.start_date, r.end_date])]
-  const blob = new Blob([lines.map((l) => l.map(esc).join(',')).join('\n')], { type: 'text/csv' })
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob); a.download = `tenants-${todayStr()}.csv`; a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  downloadCsv('tenants', [head, ...rows.map((r) => [r.name, r.phone, r.email, r.national_id, r.building_name, r.unit_label, r.group_name, r.monthly_rent, r.balance, r.days_overdue, r.start_date, r.end_date])])
 }
 
 export function TenantsPage({ onOpenUnit }: { onOpenUnit: (id: number) => void }) {
@@ -544,7 +535,7 @@ export function TenantsPage({ onOpenUnit }: { onOpenUnit: (id: number) => void }
       {modal === 'groups' && <GroupsModal groups={groups} onClose={() => setModal(null)} />}
       {modal === 'edit' && <BulkEditModal rows={selectedRows} groups={groups} onClose={() => setModal(null)} onDone={() => setSel(new Set())} />}
       {modal === 'message' && <NotifyModal source={{ kind: 'tenants', tenantIds: selectedRows.map((t) => t.id) }} title={`Message ${selectedRows.length} tenant${selectedRows.length === 1 ? '' : 's'}`} onClose={() => setModal(null)} />}
-      {modal && typeof modal === 'object' && <TenantModal t={modal.tenant} groups={groups} onClose={() => setModal(null)} />}
+      {modal && typeof modal === 'object' && (modal.tenant.id ? <TenantModal t={modal.tenant} groups={groups} onClose={() => setModal(null)} /> : <QuickAddTenant groups={groups} existing={q.data ?? []} onClose={() => setModal(null)} />)}
     </div>
   )
 }
