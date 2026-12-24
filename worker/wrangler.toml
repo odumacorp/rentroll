@@ -34,3 +34,37 @@ new_sqlite_classes = ["OrgDO"]
 "nodemailer" = "../client/src/demo/shims/nodemailer.ts"
 "node:fs" = "../client/src/demo/shims/fs.ts"
 "fs" = "../client/src/demo/shims/fs.ts"
+
+# ---------- staging: a private test copy on a free workers.dev address. Not live, no real data, no real messages. ----------
+[env.staging]
+name = "rentroll-api-staging"
+account_id = "6b0af3e37fa5ebd3a04d647cf13c08d7"   # the "RentRoll" Cloudflare account
+workers_dev = true
+
+[env.staging.vars]
+ENVIRONMENT = "staging"
+PAYMENT_PROVIDER = "manual"
+# APP_URL and PUBLIC_API_URL are the workers.dev address, set with `wrangler deploy --var` (see GO_LIVE.md)
+
+[[env.staging.d1_databases]]
+binding = "CONTROL"
+database_name = "rentroll-control-staging"
+database_id = "4213d24a-6514-4d19-ae6c-7ec894b510d1"
+migrations_dir = "migrations"
+
+[env.staging.triggers]
+crons = ["0 * * * *"]
+
+[env.staging.durable_objects]
+bindings = [{ name = "ORG", class_name = "OrgDO" }]
+
+[[env.staging.migrations]]
+tag = "v1"
+new_sqlite_classes = ["OrgDO"]
+
+# The web app is served by the same Worker (same address), built with `VITE_LIVE=1 npm run build`.
+[env.staging.assets]
+directory = "../client/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/__internal/*"]
