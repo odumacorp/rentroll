@@ -36,7 +36,14 @@ async function handle(res: Response, method = 'GET', path = '') {
   if (res.ok) return res
   let msg = res.statusText
   try { msg = (await res.json()).error ?? msg } catch { /* not json */ }
-  if (res.status === 401 && getToken()) { setToken(null); window.dispatchEvent(new Event('rentroll:logout')) }
+  if (res.status === 401 && getToken()) {
+    // an admin is only signed out if the server also rejects the session itself: one odd answer (an unknown page, an old server) is not a sign-out
+    if (ADMIN && path !== '/admin/me') {
+      const still = await fetch(API_URL + '/api/admin/me', { headers: headers(false) }).then((r) => r.ok).catch(() => false)
+      if (still) throw new ApiError(res.status, msg)
+    }
+    setToken(null); window.dispatchEvent(new Event('rentroll:logout'))
+  }
   throw new ApiError(res.status, msg)
 }
 

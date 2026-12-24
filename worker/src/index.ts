@@ -145,6 +145,7 @@ app.post('/api/auth/password', async (c) => {
 app.route('/api', track) // usage events from the site and app
 app.route('/api', signin) // /auth/methods, sign-in codes and passkeys
 app.route('/api/admin', admin) // must come before the catch-all below
+app.all('/api/admin/*', (c) => fail(c, 404, 'Not found')) // an unknown admin address is a 404, never a sign-out
 app.route('/api', landlord)
 app.route('/api/mpesa', mpesa)
 app.route('/api/portal', portal)

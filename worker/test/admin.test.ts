@@ -389,6 +389,9 @@ describe('usage statistics (every admin sees the same numbers)', () => {
     assert.equal((await call('POST', '/track', { visitor: 'x', events: [] })).status, 204, 'invalid batches are dropped quietly')
     assert.equal((await env.CONTROL.prepare('SELECT COUNT(*) n FROM events').first() as any).n, 6)
   })
+  test('an unknown admin address answers 404, not a sign-out style 401', async () => {
+    assert.equal((await call('GET', '/admin/no-such-page', undefined, S)).status, 404)
+  })
   test('overview, bugs, activity and campaign links work for every admin role and are closed to everyone else', async () => {
     for (const t of [S, SUP, FIN]) {
       const o = await call('GET', '/admin/stats/overview?days=7', undefined, t); assert.equal(o.status, 200, JSON.stringify(o.body))
