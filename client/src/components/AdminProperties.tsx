@@ -28,11 +28,16 @@ const ORDER: Billing['state'][] = ['overdue', 'due', 'suspended', 'paid', 'trial
 const Pay = ({ b }: { b: Billing }) => <span className="tchip" style={{ ['--c' as any]: PAY[b.state].color }}>{PAY[b.state].label}</span>
 const day = (s: string | null) => (s ? fmtDate(s.slice(0, 10)) : '–')
 const within = (s: string | null, days: number) => !!s && s.slice(0, 10) <= new Date(Date.now() + days * 864e5).toISOString().slice(0, 10)
+const NO_BILLING: Billing = { state: 'pending', outstanding: 0, due_date: null, invoice_number: null, invoice_kind: null, last_paid_amount: null, last_paid_on: null, next_payment_date: null, next_payment_amount: null, period: null, credit: 0 }
 const waLink = (phone: string) => `https://wa.me/${phone.replace(/\D/g, '')}`
 
 /** Every property across every landlord: filter, search, and open the owner. Counts only; tenant details stay private. */
 export function AdminProperties({ statusLabel, onOpenAccount }: { statusLabel: Record<string, string>; onOpenAccount: (orgId: string) => void }) {
-  const q = useQuery({ queryKey: ['a-properties'], queryFn: () => api<{ items: PropRow[] }>('/admin/properties') })
+  const q = useQuery({ queryKey: ['a-properties'], queryFn: async () => {
+    const r = await api<{ items: PropRow[] }>('/admin/properties')
+    // an older server sends no payment details: show the list anyway
+    return { items: r.items.map((p) => ({ ...p, org_units: p.org_units ?? p.units, billing: p.billing ?? NO_BILLING })) }
+  } })
   const [text, setText] = useState(''), [status, setStatus] = useState(''), [source, setSource] = useState(''), [county, setCounty] = useState('')
   const [pay, setPay] = useState(''), [plan, setPlan] = useState(''), [vacancy, setVacancy] = useState(''), [type, setType] = useState(''), [sort, setSort] = useState<Sort>('newest')
   const [open, setOpen] = useState<PropRow | null>(null)
