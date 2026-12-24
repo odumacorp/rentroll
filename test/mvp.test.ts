@@ -249,6 +249,27 @@ describe('tenant groups and bulk edit', () => {
     assert.equal((await api.call('PUT', `/leases/${t.lease_id}`, { start_date: t.start_date, end_date: null, monthly_rent: 1, deposit: 0 }, { token: B })).status, 404, 'another landlord cannot edit it')
     assert.equal((await api.call('GET', `/tenants/${t.id}/activity`, undefined, { token: B })).status, 404, 'nor read its activity')
   })
+  test('a new property can be laid out floor by floor with different kinds of unit', async () => {
+    const r = await api.call('POST', '/buildings', { name: 'Mixed Plaza', layout: [
+      { floor: 0, units: [{ type: 'Shop', count: 3 }, { type: 'Office', count: 1 }] },
+      { floor: 1, units: [{ type: 'Bedsitter', count: 4 }, { type: '1BR', count: 2 }] },
+      { floor: 2, units: [{ type: '2BR', count: 3 }] },
+    ] }, { token: A }); ok(r)
+    const units = (await api.call('GET', '/building', undefined, { token: A, building: r.body.id })).body.units
+    assert.equal(units.length, 13)
+    const on = (f: number) => units.filter((u: any) => u.floor === f)
+    assert.deepEqual(on(0).map((u: any) => u.type).sort(), ['Office', 'Shop', 'Shop', 'Shop'])
+    assert.equal(on(1).filter((u: any) => u.type === 'Bedsitter').length, 4); assert.equal(on(1).filter((u: any) => u.type === '1BR').length, 2)
+    assert.ok(on(2).every((u: any) => u.type === '2BR'))
+    assert.equal(new Set(units.map((u: any) => u.label)).size, 13, 'labels are unique')
+    // refused: duplicate floor, too many on a floor, nothing on a floor
+    assert.equal((await api.call('POST', '/buildings', { name: 'X', layout: [{ floor: 0, units: [{ type: '1BR', count: 2 }] }, { floor: 0, units: [{ type: '1BR', count: 2 }] }] }, { token: A })).status, 400)
+    assert.equal((await api.call('POST', '/buildings', { name: 'X', layout: [{ floor: 0, units: [{ type: '1BR', count: 20 }, { type: 'Shop', count: 20 }] }] }, { token: A })).status, 400)
+    assert.equal((await api.call('POST', '/buildings', { name: 'X', layout: [{ floor: 0, units: [] }] }, { token: A })).status, 400)
+    // the old floors / per_floor way still works
+    const old = await api.call('POST', '/buildings', { name: 'Old style', floors: 2, per_floor: 3 }, { token: A }); ok(old)
+    assert.equal((await api.call('GET', '/building', undefined, { token: A, building: old.body.id })).body.units.length, 6)
+  })
   test('tenant records are never deleted, and tenancy history is kept', async () => {
     const t = (await api.call('GET', '/tenants', undefined, { token: A })).body.find((x: any) => x.unit_label === 'A1')
     assert.equal((await api.call('DELETE', `/tenants/${t.id}`, undefined, { token: A })).status, 409)

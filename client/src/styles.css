@@ -577,3 +577,11 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .tstats div { background: #f8fafc; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
 .tstats span { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 700; }
 .tstats b { font-size: 15px; }
+
+/* add-property floor plan */
+.floorplan { display: grid; gap: 10px; margin: 8px 0 12px; max-height: 46vh; overflow-y: auto; padding-right: 2px; }
+.fp-floor { border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; background: #f8fafc; }
+.fp-head { display: flex; gap: 10px; align-items: baseline; margin-bottom: 6px; } .fp-head .link { margin-left: auto; }
+.fp-row { display: grid; grid-template-columns: 1fr 84px 34px; gap: 8px; margin-bottom: 6px; align-items: center; }
+.fp-row input, .fp-row select { width: 100%; }
+@media (max-width: 480px) { .fp-row { grid-template-columns: 1fr 70px 34px; } }

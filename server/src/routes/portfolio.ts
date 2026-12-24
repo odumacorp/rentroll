@@ -31,8 +31,18 @@ portfolioRouter.post('/buildings', wrap((req, res) => {
     name: z.string().trim().min(1).max(80), location: z.string().trim().max(80).nullish(), address: z.string().trim().max(160).nullish(),
     currency: z.string().trim().min(3).max(3).default('KES'),
     floors: z.number().int().min(1).max(30).default(1), per_floor: z.number().int().min(1).max(30).default(4),
+    // optional floor-by-floor plan: which kinds of unit, and how many of each, on every floor (replaces floors/per_floor)
+    layout: z.array(z.object({
+      floor: z.number().int().min(0).max(40),
+      units: z.array(z.object({ type: z.string().trim().min(1).max(30), count: z.number().int().min(1).max(30) })).min(1).max(12),
+    })).min(1).max(31).optional(),
     copy_from_current: z.boolean().default(false),
   }).parse(req.body)
+  if (b.layout) {
+    if (new Set(b.layout.map((f) => f.floor)).size !== b.layout.length) throw new HttpError(400, 'A floor is listed twice')
+    for (const f of b.layout) if (f.units.reduce((n, u) => n + u.count, 0) > 30) throw new HttpError(400, `Floor ${f.floor} has more than 30 units`)
+    if (b.layout.reduce((n, f) => n + f.units.reduce((m, u) => m + u.count, 0), 0) > 300) throw new HttpError(400, 'A property can have at most 300 units')
+  }
   const id = tx(() => {
     const src = b.copy_from_current ? (db.prepare('SELECT * FROM buildings WHERE id = ?').get(req.auth.buildingId) as any) : null
     const bid = Number(db.prepare(`INSERT INTO buildings (landlord_id, name, location, address, currency, landlord_display_name, landlord_phone, landlord_email, payment_instructions, due_day, water_rate, electricity_rate, mpesa_enabled, mpesa_shortcode, mpesa_account_hint)
@@ -42,11 +52,14 @@ portfolioRouter.post('/buildings', wrap((req, res) => {
       src?.due_day ?? 5, src?.water_rate ?? 0, src?.electricity_rate ?? 0, src?.mpesa_enabled ?? 1, src?.mpesa_shortcode ?? null, src?.mpesa_account_hint ?? 'unit').lastInsertRowid)
     if (src) db.prepare('INSERT INTO type_prices (building_id, type, rent) SELECT ?, type, rent FROM type_prices WHERE building_id = ?').run(bid, src.id)
     const letters = 'ABCDEFGHJKLMNPQRTUVWXYZ'
-    for (let f = 0; f < b.floors; f++) {
-      for (let i = 0; i < b.per_floor; i++) {
+    const plan = b.layout
+      ? [...b.layout].sort((x, y) => x.floor - y.floor).map((f) => ({ floor: f.floor, types: f.units.flatMap((u) => Array.from({ length: u.count }, () => u.type)) }))
+      : Array.from({ length: b.floors }, (_, f) => ({ floor: f, types: Array.from({ length: b.per_floor }, () => '1BR') }))
+    for (const f of plan) {
+      f.types.forEach((type, i) => {
         db.prepare('INSERT INTO units (building_id, label, floor, position, type) VALUES (?,?,?,?,?)')
-          .run(bid, `${f === 0 ? 'G' : letters[(f - 1) % letters.length]}${i + 1}`, f, i, '1BR')
-      }
+          .run(bid, `${f.floor === 0 ? 'G' : letters[(f.floor - 1) % letters.length]}${i + 1}`, f.floor, i, type)
+      })
     }
     return bid
   })
