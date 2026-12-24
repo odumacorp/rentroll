@@ -83,7 +83,7 @@ export function LiveAdminPage({ me }: { me: AdminMe }) {
         ))}
       </div>
       {!!ov.data?.messages_not_sent && <p className="muted small">{ov.data.messages_not_sent} message{ov.data.messages_not_sent === 1 ? '' : 's'} queued but not sent: no SMS or email provider is connected yet.</p>}
-      <div className="seg" role="tablist" style={{ marginBottom: 12 }}>
+      <div className="seg a-bottom" role="tablist" style={{ marginBottom: 12 }}>
         {(['applications', 'payments', 'accounts', 'settings', 'audit'] as Tab[]).filter((t) => (t === 'audit' ? me.role === 'super_admin' : t === 'payments' || t === 'settings' ? ['super_admin', 'finance'].includes(me.role) : true)).map((t) => (
           <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t === 'applications' ? `Applications${ov.data?.pending_approvals ? ` (${ov.data.pending_approvals})` : ''}` : t === 'payments' ? `Payments to confirm${ov.data?.payments_to_confirm ? ` (${ov.data.payments_to_confirm})` : ''}` : t[0].toUpperCase() + t.slice(1)}</button>
         ))}

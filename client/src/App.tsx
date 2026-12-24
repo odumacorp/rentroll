@@ -15,6 +15,7 @@ import { ApplyScreen } from './components/Apply'
 import { LIVE } from './live'
 
 type Tab = 'home' | 'bills' | 'tenants' | 'properties' | 'plans' | 'settings'
+const SECONDARY: Tab[] = ['plans', 'settings'] // on phones these live under "More"
 const TABS: [Tab, string, string][] = [['home', 'Building', '▦'], ['bills', 'Bills', '🧾'], ['tenants', 'Tenants', '👥'], ['properties', 'Properties', '🏢'], ['plans', 'Plans', '💳'], ['settings', 'Settings', '⚙']]
 
 export default function App() {
@@ -23,6 +24,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('home')
   const [unitId, setUnitId] = useState<number | null>(null)
   const [bid, setBid] = useState<string | null>(getBuildingId())
+  const [more, setMore] = useState(false)
 
   useEffect(() => {
     const h = () => { qc.clear(); setAuthed(false); setUnitId(null) }
@@ -73,7 +75,8 @@ export default function App() {
           </div>
         </div>
         <nav className="tabs" aria-label="Main">
-          {TABS.map(([t, label, icon]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => goTab(t)}><span aria-hidden>{icon}</span>{label}</button>)}
+          {TABS.map(([t, label, icon]) => <button key={t} className={(tab === t ? 'on' : '') + (SECONDARY.includes(t) ? ' secondary' : '')} onClick={() => goTab(t)}><span aria-hidden>{icon}</span>{label}</button>)}
+          <button className={'more-btn' + (SECONDARY.includes(tab) ? ' on' : '')} aria-haspopup="dialog" aria-expanded={more} onClick={() => setMore(true)}><span aria-hidden>☰</span>More</button>
         </nav>
       </header>
       <main className="main" key={bid ?? 'default'}>
@@ -84,6 +87,16 @@ export default function App() {
         {tab === 'plans' && <PlansPage />}
         {tab === 'settings' && <SettingsPage onLogout={signOut} onPropertyDeleted={() => { const other = props.data?.buildings.find((x) => String(x.id) !== bid); qc.invalidateQueries({ queryKey: ['buildings'] }); if (other) switchTo(other.id) }} />}
       </main>
+      {more && (
+        <div className="sheet-scrim" onMouseDown={(e) => e.target === e.currentTarget && setMore(false)}>
+          <div className="sheet" role="dialog" aria-label="More">
+            <b>Menu</b>
+            {TABS.filter(([t]) => SECONDARY.includes(t)).map(([t, label, icon]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => { setMore(false); goTab(t) }}><span aria-hidden>{icon}</span>{label}</button>)}
+            <button onClick={() => { setMore(false); signOut() }}><span aria-hidden>↩</span>Sign out</button>
+            <button className="ghost" onClick={() => setMore(false)}>Close</button>
+          </div>
+        </div>
+      )}
       {unitId !== null && (
         <>
           <div className="scrim" onClick={() => setUnitId(null)} />

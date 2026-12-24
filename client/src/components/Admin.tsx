@@ -279,7 +279,7 @@ export function AdminPage() {
           <div className="seg" role="group" aria-label="Date range">{RANGES.map(([d, l]) => <button key={d} className={days === d ? 'on' : ''} onClick={() => setDays(d)}>{l}</button>)}</div>
           <button className="btn" onClick={() => qc.invalidateQueries({ queryKey: ['admin'] })}>Refresh</button></div>
       </div>
-      <nav className="a-tabs" aria-label="Admin sections">{([['overview', 'Overview'], ['landlords', 'Landlords & properties'], ['campaigns', 'Campaign links'], ['errors', `Bugs${live.data?.cur.errors ? ` (${live.data.cur.errors})` : ''}`], ['activity', 'Live activity']] as [Sub, string][]).map(([k, l]) => <button key={k} className={sub === k ? 'on' : ''} onClick={() => go(k)}>{l}</button>)}</nav>
+      <nav className="a-tabs a-bottom" aria-label="Admin sections">{([['overview', 'Overview'], ['landlords', 'Landlords & properties'], ['campaigns', 'Campaign links'], ['errors', `Bugs${live.data?.cur.errors ? ` (${live.data.cur.errors})` : ''}`], ['activity', 'Live activity']] as [Sub, string][]).map(([k, l]) => <button key={k} className={sub === k ? 'on' : ''} onClick={() => go(k)}>{l}</button>)}</nav>
       {sub === 'overview' && <OverviewTab days={days} go={go} />}
       {sub === 'landlords' && <LandlordsTab />}
       {sub === 'campaigns' && <CampaignsTab />}

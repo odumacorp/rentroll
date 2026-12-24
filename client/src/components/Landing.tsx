@@ -95,6 +95,8 @@ const FEATURES: [string, string, string][] = [
 
 export function Landing({ onDone }: { onDone: () => void }) {
   const [view, setView] = useState<View>('landing')
+  const [menu, setMenu] = useState(false)
+  const [here, setHere] = useState('top')
   const [f, setF] = useState({ name: '', email: '', password: '', property: '', location: '', business: '', phone: '', county: '', units: '' })
   const [terms, setTerms] = useState(false)
   const [err, setErr] = useState<Error | null>(null)
@@ -112,6 +114,15 @@ export function Landing({ onDone }: { onDone: () => void }) {
     catch (x) { setErr(x as Error) } finally { setBusy(false) }
   }
   useEffect(() => { pageview(view) }, [view])
+  useEffect(() => {
+    const ids = ['features', 'how', 'pricing', 'get-app']
+    const io = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) setHere(e.target.id) }, { rootMargin: '-45% 0px -50% 0px' })
+    ids.forEach((id) => { const el = document.getElementById(id); if (el) io.observe(el) })
+    const top = () => { if (window.scrollY < 200) setHere('top') }
+    window.addEventListener('scroll', top, { passive: true })
+    return () => { io.disconnect(); window.removeEventListener('scroll', top) }
+  }, [])
+  const jump = (id: string) => { setMenu(false); if (id === 'top') window.scrollTo({ top: 0, behavior: 'smooth' }); else document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }) }
   const open = (v: View) => { setErr(null); if (v !== 'landing') action(v === 'signup' ? 'signup_open' : 'login_open'); setView(v) }
   const demo = () => (LIVE ? location.assign(DEMO_SITE) : go('/auth/login', { email: 'demo@rentroll.test', password: 'demo1234' }))
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value })
@@ -157,7 +168,21 @@ export function Landing({ onDone }: { onDone: () => void }) {
       <header className="l-nav">
         <a className="brand brand-link" href={BASE} aria-label="RentRoll home" onClick={(e) => { e.preventDefault(); setView('landing'); window.scrollTo({ top: 0, behavior: 'smooth' }) }}><img className="oduma-mark" src={LOGO} alt="Oduma Corp" width="38" height="38" /><b>RentRoll</b><small>by Oduma Corp</small></a>
         <nav>{hasAdminSession() && <a className="btn primary" href={adminUrl}>← Back to admin dashboard</a>}<a href="#features">Features</a><a href="#how">How it works</a><a href="#pricing">Pricing</a><button className="btn ghost light" onClick={() => open('login')}>Sign in</button><button className="btn primary" onClick={() => open('signup')}>Sign up</button></nav>
+        <button type="button" className="l-burger" aria-label="Open menu" aria-expanded={menu} onClick={() => setMenu(true)}><span /><span /><span /></button>
       </header>
+      {menu && (
+        <div className="l-menu" role="dialog" aria-label="Menu" onMouseDown={(e) => e.target === e.currentTarget && setMenu(false)}>
+          <div className="l-menu-panel">
+            <button type="button" className="auth-x" aria-label="Close menu" onClick={() => setMenu(false)}>×</button>
+            {([['top', 'Home'], ['features', 'Features'], ['how', 'How it works'], ['pricing', 'Pricing'], ['get-app', 'Get the app']] as const).map(([id, l]) => <button type="button" key={id} className={here === id ? 'on' : ''} onClick={() => jump(id)}>{l}</button>)}
+            <hr />
+            <button type="button" onClick={() => { setMenu(false); demo() }}>{LIVE ? 'Try the demo' : 'Explore the demo'}</button>
+            <button type="button" onClick={() => { setMenu(false); open('login') }}>Sign in</button>
+            <button type="button" className="primary" onClick={() => { setMenu(false); open('signup') }}>{LIVE ? 'Apply for my app' : 'Create free account'}</button>
+            {hasAdminSession() && <a href={adminUrl}>← Back to admin dashboard</a>}
+          </div>
+        </div>
+      )}
 
       <section className="l-hero">
         <div className="l-copy">
@@ -210,6 +235,10 @@ export function Landing({ onDone }: { onDone: () => void }) {
       {!IN_APP && <GetTheApp />}
 
       <footer className="l-foot"><span className="foot-brand"><img src={LOGO} alt="" width="22" height="22" /> © {new Date().getFullYear()} Oduma Corp · RentRoll</span><span>Demo data is made up. SMS, email and M-Pesa are simulated in the online preview.<> <a href={adminUrl}>Admin</a></></span></footer>
+      <nav className="l-bottom" aria-label="Sections">
+        {([['top', '🏠', 'Home'], ['features', '✨', 'Features'], ['pricing', '💳', 'Pricing'], ['get-app', '📱', 'Get app']] as const).map(([id, ic, l]) => <button type="button" key={id} className={here === id ? 'on' : ''} onClick={() => jump(id)}><span aria-hidden>{ic}</span>{l}</button>)}
+        <button type="button" onClick={() => open('login')}><span aria-hidden>🔑</span>Sign in</button>
+      </nav>
       {form}
     </div>
   )
