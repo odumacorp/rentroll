@@ -63,7 +63,7 @@ export function LiveAdminLogin({ onDone }: { onDone: () => void }) {
 
 interface OrgRow {
   id: string; name: string; slug: string; status: string; status_reason: string | null; county: string | null; approx_units: number | null; created_at: string
-  trial_ends_at: string | null; info_requested: string | null
+  trial_ends_at: string | null; info_requested: string | null; props?: { count: number; units: number; source: 'workspace' | 'application' } | null
   owner_name: string; owner_email: string; owner_phone: string | null; email_verified: number; phone_verified: number
 }
 type Tab = 'applications' | 'payments' | 'accounts' | 'settings' | 'audit'
@@ -109,8 +109,8 @@ function Accounts({ me }: { me: AdminMe }) {
       </div>
       <ErrorBox error={q.error} />
       <div className="card" style={{ overflowX: 'auto' }}>
-        <table className="table"><thead><tr><th>Business</th><th>Owner</th><th>Status</th><th>Signed up</th></tr></thead>
-          <tbody>{(q.data?.items ?? []).map((o) => <tr key={o.id} className="clickable" onClick={() => setOpen(o.id)}><td><b>{o.name}</b><div className="muted small">{o.county}</div></td><td>{o.owner_name}<div className="muted small">{o.owner_email}</div></td><td>{STATUS_LABEL[o.status] ?? o.status}</td><td>{when(o.created_at)}</td></tr>)}</tbody></table>
+        <table className="table"><thead><tr><th>Business</th><th>Owner</th><th>Properties</th><th>Status</th><th>Signed up</th></tr></thead>
+          <tbody>{(q.data?.items ?? []).map((o) => <tr key={o.id} className="clickable" onClick={() => setOpen(o.id)}><td><b>{o.name}</b><div className="muted small">{o.county}</div></td><td>{o.owner_name}<div className="muted small">{o.owner_email}</div></td><td>{o.props ? <><b>{o.props.count}</b> {o.props.count === 1 ? 'property' : 'properties'}<div className="muted small">{o.props.units} units{o.props.source === 'application' ? ' (applied for)' : ''}</div></> : <span className="muted">None yet</span>}</td><td>{STATUS_LABEL[o.status] ?? o.status}</td><td>{when(o.created_at)}</td></tr>)}</tbody></table>
         {q.data && !q.data.items.length && <p className="muted">No accounts match.</p>}
       </div>
       {open && <AccountModal id={open} me={me} onClose={() => setOpen(null)} />}

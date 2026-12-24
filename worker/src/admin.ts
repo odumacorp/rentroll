@@ -105,7 +105,22 @@ admin.get('/orgs', need(...ALL), async (c) => {
   // fixed SQL fragments only; every value is bound
   const where = `(lower(o.name) LIKE ? OR lower(o.slug) LIKE ? OR lower(u.email) LIKE ?)${status ? ' AND o.status = ?' : ''}`
   const rows = (await c.env.CONTROL.prepare(`SELECT ${orgRow} ${ownerJoin} WHERE ${where} ORDER BY o.created_at DESC LIMIT 100`).bind(q, q, q, ...(status ? [status] : [])).all()).results
-  return c.json({ items: rows })
+  // property and unit counts come from each landlord's own workspace (counts only, no tenant data); orgs without a workspace yet use their application
+  const items = await Promise.all((rows as any[]).map(async (o) => {
+    const hasWorkspace = !['pending_verification', 'pending_approval', 'rejected'].includes(o.status)
+    let props: { count: number; units: number; source: 'workspace' | 'application' } | null = null
+    if (hasWorkspace) {
+      const ov = await unitsOf(c.env, o.id).catch(() => null)
+      if (ov) props = { count: ov.buildings.length, units: ov.buildings.reduce((n: number, b: any) => n + b.units, 0), source: 'workspace' }
+    }
+    if (!props || props.count === 0) {
+      const a: any = await c.env.CONTROL.prepare('SELECT details, total_units FROM applications WHERE org_id = ?').bind(o.id).first()
+      let n = 0; try { n = (JSON.parse(a?.details ?? '{}').properties ?? []).length } catch { /* ignore */ }
+      if (n) props = { count: n, units: a?.total_units ?? 0, source: 'application' }
+    }
+    return { ...o, props }
+  }))
+  return c.json({ items })
 })
 admin.get('/orgs/:id', need(...ALL), async (c) => {
   const id = c.req.param('id')
