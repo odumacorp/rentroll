@@ -64,16 +64,27 @@ app.post('/api/auth/register', async (c) => {
   return c.json({ token, needs: ['email'], ...(c.env.ENVIRONMENT === 'development' ? { dev_codes: { email: emailCode } } : {}) })
 })
 
+/** Sign in with an email, a phone number, or the business name. A name must match exactly one account; otherwise use email or phone. */
+async function findUserForLogin(env: Env, id: string): Promise<{ id: string; password_hash: string } | null> {
+  const q = id.trim()
+  if (q.includes('@')) return env.CONTROL.prepare('SELECT id, password_hash FROM users WHERE email = ?').bind(q.toLowerCase()).first<any>()
+  if (/^[\d\s+()-]{7,}$/.test(q)) {
+    try { return await env.CONTROL.prepare('SELECT id, password_hash FROM users WHERE phone = ?').bind(normalisePhone(q)).first<any>() } catch { return null }
+  }
+  const rows = (await env.CONTROL.prepare("SELECT DISTINCT u.id, u.password_hash FROM orgs o JOIN memberships m ON m.org_id = o.id AND m.role = 'owner' JOIN users u ON u.id = m.user_id WHERE lower(o.name) = lower(?) OR o.slug = lower(?) LIMIT 2").bind(q, q).all<any>()).results
+  return rows.length === 1 ? rows[0] : null // two businesses with the same name: refuse rather than guess
+}
 app.post('/api/auth/login', async (c) => {
-  const b = z.object({ email: z.string().email(), password: z.string().min(1).max(128) }).safeParse(await c.req.json().catch(() => ({})))
-  if (!b.success) return fail(c, 400, 'Enter your email and password')
-  const email = b.data.email.toLowerCase()
-  if ((await limited(c.env, `login:${clientIp(c)}:${email}`, 8, 900)) || (await limited(c.env, `login-acct:${email}`, 30, 3600))) return fail(c, 429, 'Too many attempts. Try again in a few minutes.')
-  const u = await c.env.CONTROL.prepare('SELECT id, password_hash FROM users WHERE email = ?').bind(email).first<any>()
+  const b = z.object({ identifier: z.string().trim().min(2).max(120).optional(), email: z.string().trim().max(120).optional(), password: z.string().min(1).max(128) }).safeParse(await c.req.json().catch(() => ({})))
+  const ident = (b.success && (b.data.identifier ?? b.data.email)) || ''
+  if (!b.success || ident.length < 2) return fail(c, 400, 'Enter your email, phone number or business name, and your password')
+  const key = ident.toLowerCase()
+  if ((await limited(c.env, `login:${clientIp(c)}:${key}`, 8, 900)) || (await limited(c.env, `login-acct:${key}`, 30, 3600))) return fail(c, 429, 'Too many attempts. Try again in a few minutes.')
+  const u = await findUserForLogin(c.env, ident)
   const ok = await checkPassword(b.data.password, u?.password_hash ?? 'none')
-  if (!u || !ok) return fail(c, 401, 'Wrong email or password') // identical for unknown email and wrong password
+  if (!u || !ok) return fail(c, 401, 'Wrong sign-in details or password') // identical for unknown account and wrong password
   const isAdmin = await c.env.CONTROL.prepare('SELECT 1 FROM admin_users WHERE user_id = ?').bind(u.id).first()
-  if (isAdmin) return fail(c, 403, 'Administrators sign in at /admin') // admin sessions have their own two-step flow (Phase 4)
+  if (isAdmin) return fail(c, 403, 'Administrators sign in at /admin') // admin sessions have their own two-step flow
   return c.json({ token: await newSession(c, u.id) })
 })
 

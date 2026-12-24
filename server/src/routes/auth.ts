@@ -4,17 +4,32 @@ import { z } from 'zod'
 import { db, tx } from '../db.js'
 import { clearFailures, isAdminEmail, noteFailure, requireAuth, signToken, throttled } from '../auth.js'
 import { HttpError, wrap } from '../http.js'
+import { normalisePhone } from '../mpesa.js'
 
 export const authRouter = Router()
 
+/** Finds the landlord by email, phone number, or exact business/property name (only if that name is unique). */
+function findLandlord(ident: string): any {
+  const q = ident.trim()
+  if (q.includes('@')) return db.prepare('SELECT * FROM landlords WHERE email = ?').get(q.toLowerCase())
+  if (/^[\d\s+()-]{7,}$/.test(q)) {
+    let want: string; try { want = normalisePhone(q) } catch { return undefined }
+    return (db.prepare('SELECT * FROM landlords WHERE phone IS NOT NULL').all() as any[]).find((l) => { try { return normalisePhone(l.phone) === want } catch { return false } })
+  }
+  const rows = db.prepare('SELECT DISTINCT l.* FROM landlords l LEFT JOIN buildings b ON b.landlord_id = l.id WHERE lower(l.name) = lower(?) OR lower(b.name) = lower(?) LIMIT 2').all(q, q) as any[]
+  return rows.length === 1 ? rows[0] : undefined
+}
+
 authRouter.post('/login', wrap((req, res) => {
-  const { email, password } = z.object({ email: z.string().email(), password: z.string().min(1) }).parse(req.body)
-  const key = `${req.ip}|${email.toLowerCase()}`
+  const body = z.object({ identifier: z.string().trim().min(2).optional(), email: z.string().trim().min(2).optional(), password: z.string().min(1) }).parse(req.body)
+  const ident = body.identifier ?? body.email
+  if (!ident) throw new HttpError(400, 'Enter your email, phone number or business name')
+  const key = `${req.ip}|${ident.toLowerCase()}`
   if (throttled(key)) throw new HttpError(429, 'Too many attempts. Try again in a few minutes.')
-  const l = db.prepare('SELECT * FROM landlords WHERE email = ?').get(email.toLowerCase()) as any
+  const l = findLandlord(ident)
   // compare even when the user is missing, to keep timing similar
-  const ok = bcrypt.compareSync(password, l?.password_hash ?? '$2a$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvali')
-  if (!l || !ok) { noteFailure(key); throw new HttpError(401, 'Wrong email or password') }
+  const ok = bcrypt.compareSync(body.password, l?.password_hash ?? '$2a$10$invalidinvalidinvalidinvalidinvalidinvalidinvalidinvali')
+  if (!l || !ok) { noteFailure(key); throw new HttpError(401, 'Wrong sign-in details or password') }
   clearFailures(key)
   res.json({ token: signToken(l.id), is_admin: isAdminEmail(l.email), landlord: { id: l.id, name: l.name, email: l.email } })
 }))

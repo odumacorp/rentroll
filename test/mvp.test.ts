@@ -32,7 +32,12 @@ describe('auth', () => {
     assert.equal((await api.call('POST', '/auth/login', { email: 'demo@rentroll.test', password: 'nope' })).status, 401)
     assert.equal((await api.call('GET', '/building')).status, 401)
     assert.equal((await api.call('GET', '/building', undefined, { token: 'garbage' })).status, 401)
-    assert.equal((await api.call('POST', '/auth/login', { email: 'not-an-email', password: 'x' })).status, 400)
+    assert.equal((await api.call('POST', '/auth/login', { email: '', password: 'x' })).status, 400)
+    // sign in with phone number or business name as well as email
+    api.sql.prepare("UPDATE landlords SET phone = '0722123456' WHERE email = 'other@example.test'").run()
+    for (const identifier of ['other@example.test', '0722123456', '+254722123456', 'Other Landlord', 'b-tower']) assert.equal((await api.call('POST', '/auth/login', { identifier, password: 'otherpass1' })).status, 200, identifier)
+    assert.equal((await api.call('POST', '/auth/login', { identifier: '0722123456', password: 'bad-pass-1' })).status, 401)
+    assert.equal((await api.call('POST', '/auth/login', { identifier: 'Nobody Ltd', password: 'otherpass1' })).status, 401)
   })
   test('/auth/me returns the signed-in landlord', async () => {
     const r = await api.call('GET', '/auth/me', undefined, { token: A }); ok(r)

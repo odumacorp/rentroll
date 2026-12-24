@@ -118,13 +118,13 @@ export function Landing({ onDone }: { onDone: () => void }) {
 
   const form = view !== 'landing' && (
     <div className="auth-overlay" onMouseDown={(e) => e.target === e.currentTarget && setView('landing')}>
-      <form className="login-card" onSubmit={(e) => { e.preventDefault(); view === 'login' ? go('/auth/login', { email: f.email, password: f.password }) : go('/auth/register', LIVE ? { name: f.name, business: f.business, phone: f.phone, email: f.email, password: f.password, county: f.county || undefined, units: f.units ? Number(f.units) : undefined, accept_terms: terms } : f) }}>
+      <form className="login-card" onSubmit={(e) => { e.preventDefault(); view === 'login' ? go('/auth/login', { identifier: f.email, password: f.password }) : go('/auth/register', LIVE ? { name: f.name, business: f.business, phone: f.phone, email: f.email, password: f.password, county: f.county || undefined, units: f.units ? Number(f.units) : undefined, accept_terms: terms } : f) }}>
         <button type="button" className="auth-x" aria-label="Close" onClick={() => setView('landing')}>×</button>
         <button type="button" className="logo-btn" aria-label="Back to home" onClick={() => setView('landing')}><img className="oduma-big" src={LOGO} alt="Oduma Corp" width="72" height="72" /></button>
         <h1>{view === 'login' ? 'Welcome back' : 'Create your account'}</h1>
         <p className="muted">{view === 'login' ? 'Sign in to manage your buildings' : 'Free to try. Add your first property in a minute.'}</p>
         {view === 'signup' && <label className="field"><span>Your name</span><input value={f.name} onChange={set('name')} autoComplete="name" required autoFocus /></label>}
-        <label className="field"><span>Email</span><input type="email" value={f.email} onChange={set('email')} autoComplete="username" required autoFocus={view === 'login'} /></label>
+        <label className="field"><span>{view === 'login' ? 'Email, phone or business name' : 'Email'}</span><input type={view === 'login' ? 'text' : 'email'} value={f.email} onChange={set('email')} autoComplete="username" placeholder={view === 'login' ? 'you@example.com, 0712 345 678 or your business' : undefined} required autoFocus={view === 'login'} /></label>
         <label className="field"><span>Password{view === 'signup' && (LIVE ? ' (10+ characters)' : ' (8+ characters)')}</span><input type="password" value={f.password} onChange={set('password')} autoComplete={view === 'login' ? 'current-password' : 'new-password'} minLength={view === 'signup' ? (LIVE ? 10 : 8) : 1} required /></label>
         {view === 'signup' && LIVE && (
           <>

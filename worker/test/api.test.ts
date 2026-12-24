@@ -63,6 +63,18 @@ describe('sign-up and verification', () => {
 })
 
 describe('login and sessions', () => {
+  test('sign in with email, phone number or business name; wrong or ambiguous names are refused', async () => {
+    const pw = 'correct-horse-9'
+    for (const identifier of ['owner10@example.test', '0711000010', '+254 711 000 010', 'Business 10', 'business 10']) {
+      const r = await callFrom(`10.7.${++ipn}.1`, 'POST', '/auth/login', { identifier, password: pw })
+      assert.equal(r.status, 200, identifier); assert.ok(r.body.token)
+    }
+    assert.equal((await callFrom(`10.7.${++ipn}.1`, 'POST', '/auth/login', { identifier: '0711000010', password: 'wrong-password-1' })).status, 401)
+    assert.equal((await callFrom(`10.7.${++ipn}.1`, 'POST', '/auth/login', { identifier: 'No Such Business', password: pw })).status, 401)
+    // two businesses with the same name: refuse to guess
+    await signup('80', { business: 'Twin Plaza' }); await signup('81', { business: 'Twin Plaza' })
+    assert.equal((await callFrom(`10.7.${++ipn}.1`, 'POST', '/auth/login', { identifier: 'Twin Plaza', password: pw })).status, 401)
+  })
   test('wrong password and unknown email give the same answer', async () => {
     const a = await call('POST', '/auth/login', { email: 'owner10@example.test', password: 'nope-nope-nope' })
     const b = await call('POST', '/auth/login', { email: 'nobody@example.test', password: 'nope-nope-nope' })
