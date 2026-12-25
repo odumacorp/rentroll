@@ -13,6 +13,8 @@ import { activeLease } from '../../server/src/http'
 import { normalisePhone } from '../../server/src/mpesa'
 import { Res, runChain } from '../../client/src/demo/shims/express'
 
+/** Order matters: parents before the rows that point at them. */
+export const RESTORE_TABLES = ['buildings', 'units', 'tenants', 'tenant_groups', 'leases', 'bills', 'bill_items', 'payments', 'photos', 'messages', 'mpesa_requests', 'events', 'campaign_links', 'type_prices', 'blank_units']
 const chain: any[] = [buildingRouter, peopleRouter, billingRouter, dashboardRouter, notifyRouter, portfolioRouter]
 
 /** Runs one request against ONE organisation's storage. */
@@ -87,6 +89,38 @@ async function internal(url: URL, request: Request): Promise<Response> {
       const buildings = (db.prepare('SELECT b.id, b.name, b.location, b.address, b.currency, (SELECT COUNT(DISTINCT u.floor) FROM units u WHERE u.building_id = b.id AND u.removed_at IS NULL) floors, (SELECT COUNT(*) FROM units u WHERE u.building_id = b.id AND u.removed_at IS NULL) units, (SELECT COUNT(*) FROM units u JOIN leases l ON l.unit_id = u.id AND l.active = 1 WHERE u.building_id = b.id AND u.removed_at IS NULL) occupied FROM buildings b ORDER BY b.id').all() as any[]).map((b) => ({ ...b, types: db.prepare('SELECT type, COUNT(*) count FROM units WHERE building_id = ? AND removed_at IS NULL GROUP BY type ORDER BY count DESC').all(b.id) }))
       const n = (sql: string) => (db.prepare(sql).get() as any).n
       return Response.json({ buildings, tenants: n('SELECT COUNT(*) n FROM tenants'), bills: n('SELECT COUNT(*) n FROM bills'), payments: n('SELECT COUNT(*) n FROM payments'), last_activity: (db.prepare('SELECT MAX(created_at) t FROM payments').get() as any).t })
+    }
+    case '/__internal/restore': {
+      // One-time copy of an existing organisation database into an EMPTY one (staging only; the Worker route that reaches this is off unless a temporary token is set).
+      const step = String(body.step)
+      if (step === 'begin') {
+        const n = (sql: string) => (db.prepare(sql).get() as any).n
+        if (n('SELECT COUNT(*) n FROM tenants') || n('SELECT COUNT(*) n FROM bills') || n('SELECT COUNT(*) n FROM payments') || n('SELECT COUNT(*) n FROM units')) return Response.json({ error: 'This organisation already has data. Restore only fills an empty one.' }, { status: 409 })
+        tx(() => {
+          let l = db.prepare('SELECT id FROM landlords ORDER BY id LIMIT 1').get() as any
+          if (!l) l = { id: Number(db.prepare("INSERT INTO landlords (name, email, password_hash) VALUES (?,?,'-')").run(String(body.name ?? 'Owner'), String(body.email ?? '')).lastInsertRowid) }
+          db.prepare('DELETE FROM buildings').run() // only the empty starter property
+        })
+        return Response.json({ ok: true })
+      }
+      if (step === 'rows') {
+        const table = String(body.table)
+        if (!RESTORE_TABLES.includes(table)) return Response.json({ error: 'Unknown table' }, { status: 400 })
+        const landlord = db.prepare('SELECT id FROM landlords ORDER BY id LIMIT 1').get() as any
+        let inserted = 0
+        try { tx(() => {
+          for (const row of body.rows as Record<string, unknown>[]) {
+            const cols = Object.keys(row)
+            if (!cols.length || cols.some((c) => !/^[a-z_][a-z0-9_]*$/.test(c))) throw new Error('Bad column name')
+            const vals = cols.map((c) => (c === 'landlord_id' ? landlord.id : (row as any)[c]))
+            db.prepare(`INSERT INTO ${table} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`).run(...vals)
+            inserted++
+          }
+        }) } catch (e: any) { return Response.json({ error: `Could not copy ${table}: ${String(e?.message ?? e).slice(0, 200)}` }, { status: 400 }) }
+        return Response.json({ ok: true, inserted })
+      }
+      if (step === 'end') return Response.json({ ok: true, counts: Object.fromEntries(RESTORE_TABLES.map((t) => [t, (db.prepare(`SELECT COUNT(*) n FROM ${t}`).get() as any).n])) })
+      return Response.json({ error: 'Unknown step' }, { status: 400 })
     }
     case '/__internal/tenant-exists': return Response.json({ exists: tenantsByPhone(String(q.get('phone'))).some((t) => !!db.prepare('SELECT 1 FROM leases WHERE tenant_id = ? AND active = 1').get(t.id)) })
     case '/__internal/tenant-bills': {

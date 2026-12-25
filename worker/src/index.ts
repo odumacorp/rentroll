@@ -10,7 +10,7 @@ import { track } from './stats'
 import { runRenewals } from './renewals'
 import { checkPassword, hashPassword, isBreached, maskEmail, maskPhone, normalisePhone, otp, randomHex, sha256 } from './crypto'
 import type { Env } from './env'
-import { audit, landlordGate, session, publicOrg, clientIp, fail, issueCode, limited, newSession, now, plusMinutes, queueMessage, turnstileOk, type C } from './lib'
+import { audit, landlordGate, session, publicOrg, clientIp, fail, issueCode, limited, newSession, now, plusMinutes, queueMessage, turnstileOk, orgCall, type C } from './lib'
 
 export { OrgDO }
 
@@ -151,6 +151,21 @@ app.post('/api/auth/password', async (c) => {
   return c.json({ ok: true })
 })
 
+
+// One-time copy of an organisation database into an empty one (used to move data from a laptop to staging). Off unless RESTORE_TOKEN is set; never in production.
+app.post('/api/__restore/:orgId', async (c) => {
+  const token = c.env.RESTORE_TOKEN
+  if (!token || c.env.ENVIRONMENT === 'production') return c.json({ error: 'Not found' }, 404)
+  const given = (c.req.header('authorization') ?? '').replace(/^Bearer /, '')
+  if ((await sha256(given)) !== (await sha256(token))) return fail(c, 401, 'Not allowed')
+  const orgId = c.req.param('orgId')
+  const o = await c.env.CONTROL.prepare('SELECT id FROM orgs WHERE id = ?').bind(orgId).first()
+  if (!o) return fail(c, 404, 'No such organisation')
+  const body: any = await c.req.json().catch(() => ({}))
+  const r = await orgCall(c.env, orgId, '/__internal/restore', body)
+  if (body?.step === 'begin' && r.ok) await audit(c.env, { actor: 'restore', role: 'system', org: orgId, action: 'org.database_restored' })
+  return c.json(r.json, r.status as any)
+})
 app.route('/api', track) // usage events from the site and app
 app.route('/api', signin) // /auth/methods, sign-in codes and passkeys
 app.route('/api/admin', admin) // must come before the catch-all below

@@ -237,3 +237,28 @@ describe('audit log', () => {
     await assert.rejects(() => env.CONTROL.prepare('DELETE FROM audit_log').run(), /append-only/)
   })
 })
+
+describe('one-time database copy (staging only)', () => {
+  const post = (orgId: string, token: string | undefined, body: unknown) => call('POST', `/__restore/${orgId}`, body, token)
+  test('is off unless a temporary token is set, wrong tokens are refused, and it only fills an empty organisation', async () => {
+    const r = await signup('96'); assert.equal(r.status, 200)
+    const orgId = (await env.CONTROL.prepare('SELECT m.org_id id FROM memberships m JOIN users u ON u.id = m.user_id WHERE u.email = ?').bind('owner96@example.test').first<any>()).id
+    assert.equal((await post(orgId, 'anything', { step: 'begin' })).status, 404) // switch is off
+    ;(env as any).RESTORE_TOKEN = 'temporary-token'
+    try {
+      assert.equal((await post(orgId, 'wrong', { step: 'begin' })).status, 401)
+      assert.equal((await post(orgId, undefined, { step: 'begin' })).status, 401)
+      assert.equal((await post('no-such-org', 'temporary-token', { step: 'begin' })).status, 404)
+      assert.equal((await post(orgId, 'temporary-token', { step: 'begin', name: 'Owner', email: 'o@example.test' })).status, 200)
+      assert.equal((await post(orgId, 'temporary-token', { step: 'rows', table: 'sqlite_master', rows: [{ a: 1 }] })).status, 400)
+      assert.equal((await post(orgId, 'temporary-token', { step: 'rows', table: 'units', rows: [{ 'id) VALUES (1); DROP TABLE units; --': 1 }] })).status, 400) // bad column names are refused
+      const b = await post(orgId, 'temporary-token', { step: 'rows', table: 'buildings', rows: [{ id: 7, landlord_id: 99, name: 'Copied Court' }] })
+      assert.equal(b.status, 200, JSON.stringify(b.body))
+      const u = await post(orgId, 'temporary-token', { step: 'rows', table: 'units', rows: [{ id: 11, building_id: 7, label: 'A1', floor: 1, position: 1, type: '1BR', price: 5000 }] })
+      assert.equal(u.status, 200, JSON.stringify(u.body))
+      const end = await post(orgId, 'temporary-token', { step: 'end' })
+      assert.equal(end.body.counts.buildings, 1); assert.equal(end.body.counts.units, 1)
+      assert.equal((await post(orgId, 'temporary-token', { step: 'begin' })).status, 409) // no longer empty
+    } finally { delete (env as any).RESTORE_TOKEN }
+  })
+})
