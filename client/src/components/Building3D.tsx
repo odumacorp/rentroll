@@ -262,6 +262,7 @@ export function Building3D({ units, design, selectedId, onSelect, onFail, compac
   const [cmd, setCmd] = useState<ViewCmd | null>(null)
   const [walls, setWalls] = useState<WallMode>('full')
   const [floorPick, setFloorPick] = useState<number | null>(null)
+  const [glass, setGlass] = useState(false) // side view: see through the outer walls to the units on every floor
   const [only, setOnly] = useState(false) // show just the picked floor instead of everything up to it
   const floors = useMemo(() => [...new Set(units.map((u) => u.floor))].sort((a, b) => a - b), [units])
   const pickedFloor = floorPick !== null && floors.includes(floorPick) ? floorPick : Infinity
@@ -269,14 +270,14 @@ export function Building3D({ units, design, selectedId, onSelect, onFail, compac
   // the viewed unit must be visible: wings show it from outside, the other styles lift off the floors above it
   const maxFloor = !focus ? pickedFloor : design.template === 'wings' ? Math.max(pickedFloor, focus.floor) : focus.floor
   const minFloor = !focus && only && pickedFloor !== Infinity ? pickedFloor : -Infinity
-  const view = { walls, maxFloor, minFloor, marked }
+  const view = { walls, maxFloor, minFloor, marked, glass }
   useEffect(() => { if (selectedId !== null) setAuto(false) }, [selectedId])
   const ext = useMemo(() => extentFor(units, design), [units, design])
   const target = useMemo<[number, number, number]>(() => [0, ext.height * 0.38, 0], [ext.height])
   const narrow = typeof window !== 'undefined' && window.innerWidth < 700 // portrait phones see less sideways: stand further back
   const R = Math.max(ext.radius * 2.5, ext.height * 2.1, 14) * (narrow ? 1.3 : 1)
   const select = (id: number) => { setAuto(false); onSelect(id) }
-  const go = (action: Action) => { setAuto(false); setCmd({ ...action, n: Math.random() }) }
+  const go = (action: Action) => { setAuto(false); if (!('nudge' in action)) setGlass('view' in action && action.view === 'side'); setCmd({ ...action, n: Math.random() }) }
   const [morePad, setMorePad] = useState(false)
   const pad = (nudge: Nudge, icon: string, label: string, cls = '') => <button type="button" className={cls} aria-label={label} title={label} onClick={() => go({ nudge })}>{icon}</button>
   const ground = ext.radius * 3.2
@@ -317,7 +318,7 @@ export function Building3D({ units, design, selectedId, onSelect, onFail, compac
       <div className="cam-bar" role="group" aria-label="Camera">
         <button className={auto ? 'on' : ''} aria-pressed={auto} onClick={() => setAuto(!auto)} title="Rotate automatically">⟳ Auto-rotate</button>
         {(['front', 'right', 'back', 'left', 'side', 'top'] as const).map((v) => <button key={v} onClick={() => go({ view: v })} title={v === 'side' ? 'Look straight at the building from the side, level with the floors' : undefined}>{v === 'side' ? 'Side view' : v[0].toUpperCase() + v.slice(1)}</button>)}
-        <button className={walls !== 'full' ? 'on' : ''} onClick={() => setWalls(WALL_MODES[(WALL_MODES.indexOf(walls) + 1) % WALL_MODES.length])} title="Hide walls to see inside">Walls: {walls === 'full' ? 'shown' : walls === 'low' ? 'low' : 'hidden'}</button>
+        <button className={walls !== 'full' ? 'on' : ''} onClick={() => { setGlass(false); setWalls(WALL_MODES[(WALL_MODES.indexOf(walls) + 1) % WALL_MODES.length]) }} title="Hide walls to see inside">Walls: {walls === 'full' ? 'shown' : walls === 'low' ? 'low' : 'hidden'}</button>
         {floors.length > 1 && (
           <select aria-label="Floors shown" value={pickedFloor === Infinity ? '' : `${only ? 'o' : 'u'}${pickedFloor}`} onChange={(e) => { const v = e.target.value; if (!v) { setFloorPick(null); setOnly(false) } else { setOnly(v[0] === 'o'); setFloorPick(Number(v.slice(1))) } }}>
             <option value="">All floors</option>

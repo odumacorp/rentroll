@@ -54,7 +54,7 @@ function RoomBlock({ room, unit, height, floorY, k, bp, selected, onSelect }: { 
   )
 }
 
-function Walls({ rects, floors, height, k, bp }: { height: number; rects: [number, number, number, number][]; floors: number[]; k: number; bp: { w: number; h: number } }) {
+function Walls({ rects, floors, height, k, bp, glass }: { glass?: boolean; height: number; rects: [number, number, number, number][]; floors: number[]; k: number; bp: { w: number; h: number } }) {
   const ref = useRef<THREE.InstancedMesh>(null)
   const count = rects.length * floors.length
   useLayoutEffect(() => {
@@ -73,12 +73,12 @@ function Walls({ rects, floors, height, k, bp }: { height: number; rects: [numbe
   return (
     <instancedMesh ref={ref} args={[undefined, undefined, count]} key={count}>
       <boxGeometry args={[1, 1, 1]} />
-      <meshStandardMaterial color="#f3f1ec" roughness={0.9} />
+      <meshStandardMaterial color="#f3f1ec" roughness={0.9} transparent={!!glass} opacity={glass ? 0.14 : 1} depthWrite={!glass} />
     </instancedMesh>
   )
 }
 
-export function BlueprintScene({ units, design, selectedId, onSelect, walls, maxFloor, minFloor = -Infinity, marked }: { units: UnitSummaryRow[]; design: Design; selectedId: number | null; onSelect: (id: number) => void; walls: WallMode; maxFloor: number; minFloor?: number; marked?: ReadonlySet<number> }) {
+export function BlueprintScene({ units, design, selectedId, onSelect, walls, maxFloor, minFloor = -Infinity, glass, marked }: { glass?: boolean; units: UnitSummaryRow[]; design: Design; selectedId: number | null; onSelect: (id: number) => void; walls: WallMode; maxFloor: number; minFloor?: number; marked?: ReadonlySet<number> }) {
   const bp = design.blueprint
   const floorList = useMemo(() => [...new Set(units.map((u) => u.floor))].sort((a, b) => a - b), [units])
   const byFloor = useMemo(() => {
@@ -109,7 +109,7 @@ export function BlueprintScene({ units, design, selectedId, onSelect, walls, max
           })}
         </group>
       ))}
-      {walls !== 'off' && <Walls height={walls === 'full' ? WALL_H : 0.4} rects={bp.walls} floors={fIdx} k={k} bp={bp} />}
+      {walls !== 'off' && <Walls height={walls === 'full' ? WALL_H : 0.4} rects={bp.walls} floors={fIdx} k={k} bp={bp} glass={glass} />}
     </group>
   )
 }
