@@ -90,6 +90,19 @@ export async function downloadReport(from: string, to: string, name: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 
+/** A statement for chosen tenants: their whole history, or a date range. */
+export async function downloadTenantReport(ids: number[], from: string | undefined, to: string | undefined, label: string) {
+  const qs = new URLSearchParams({ ids: ids.join(',') })
+  if (from) qs.set('from', from)
+  if (to) qs.set('to', to)
+  const res = await handle(await fetch(`${API_URL}/api/tenants/report.pdf?${qs}`, { headers: headers(false) }))
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(await res.blob())
+  a.download = `${label.replace(/[^\w -]+/g, '').trim() || 'tenants'} statement${from || to ? ` ${from ?? ''} to ${to ?? ''}` : ''}.pdf`
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+
 /** An admin who signed in on the public site: move that session to the admin console and go there. */
 export function adoptAdminSession(token: string) {
   localStorage.setItem('rentroll.admin.token', token)

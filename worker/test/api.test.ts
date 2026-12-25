@@ -262,3 +262,42 @@ describe('one-time database copy (staging only)', () => {
     } finally { delete (env as any).RESTORE_TOKEN }
   })
 })
+
+describe('tenant statements', () => {
+  let A = '', B = '', tenantId = 0, unitId = 0
+  const raw = async (path: string, token: string) => {
+    const r = await app.fetch(new Request('http://localhost/api' + path, { headers: { 'cf-connecting-ip': '203.0.113.9', authorization: `Bearer ${token}` } }), env)
+    return { status: r.status, type: r.headers.get('content-type') ?? '', bytes: new Uint8Array(await r.arrayBuffer()) }
+  }
+  before(async () => {
+    A = (await verified('97')).token; B = (await verified('98')).token
+    await setStatus('owner97@example.test', 'active'); await setStatus('owner98@example.test', 'active')
+    assert.equal((await call('POST', '/units', { kind: 'apartment', count: 1, floor: 0 }, A)).status, 200)
+    unitId = (await call('GET', '/building', undefined, A)).body.units[0].id
+    const lease = await call('POST', `/units/${unitId}/lease`, { tenant: { name: 'Statement Tenant', phone: '+254 712 345 678' }, start_date: '2026-01-01', monthly_rent: 10000, deposit: 0 }, A)
+    assert.equal(lease.status, 200, JSON.stringify(lease.body))
+    tenantId = (await call('GET', '/tenants?scope=all', undefined, A)).body[0].id
+    const bill = await call('POST', `/units/${unitId}/bills`, { period: '2026-02', issue_date: '2026-02-01', due_date: '2026-02-05', draft: { unit_id: unitId, rent: 10000, water: { mode: 'none' }, electricity: { mode: 'none' }, custom: [] } }, A)
+    assert.equal(bill.status, 200, JSON.stringify(bill.body))
+    assert.equal((await call('POST', '/payments', { unit_id: unitId, amount: 4000, method: 'cash', paid_at: '2026-02-03' }, A)).status, 200)
+  })
+  test('the phone typed as +254 is stored in the standard form', async () => {
+    assert.equal((await call('GET', '/tenants?scope=all', undefined, A)).body[0].phone, '254712345678')
+  })
+  test('a statement for the whole history and one for a range both download as PDFs', async () => {
+    for (const q of ['', '&from=2026-02-01&to=2026-02-28']) {
+      const r = await raw(`/tenants/report.pdf?ids=${tenantId}${q}`, A)
+      assert.equal(r.status, 200, new TextDecoder().decode(r.bytes)); assert.match(r.type, /pdf/)
+      assert.equal(new TextDecoder().decode(r.bytes.slice(0, 5)), '%PDF-')
+    }
+  })
+  test('bad dates and other landlords\' tenants are refused', async () => {
+    assert.equal((await raw(`/tenants/report.pdf?ids=${tenantId}&from=2026-03-01&to=2026-02-01`, A)).status, 400)
+    assert.equal((await raw('/tenants/report.pdf?ids=abc', A)).status, 400)
+    assert.equal((await raw(`/tenants/report.pdf?ids=${tenantId}`, B)).status, 404)
+  })
+  test('an invalid phone number is refused when adding a tenant', async () => {
+    assert.equal((await call('POST', '/tenants', { name: 'Bad Phone', phone: '070555555' }, A)).status, 400)
+    assert.equal((await call('POST', '/tenants', { name: 'Good Phone', phone: '0155 123 456' }, A)).status, 200)
+  })
+})

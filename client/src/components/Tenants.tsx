@@ -8,6 +8,7 @@ import { NotifyModal } from './Notify'
 import { TenantFields } from './UnitForms'
 import { downloadCsv } from '../csv'
 import { QuickAddTenant } from './QuickAddTenant'
+import { TenantReportModal } from './TenantReport'
 import { ErrorBox, Field, Modal, Spinner, useToast } from './ui'
 
 const COLORS = ['#0ea5e9', '#16a34a', '#eab308', '#f97316', '#dc2626', '#8b5cf6', '#ec4899', '#64748b']
@@ -105,6 +106,7 @@ function TenantModal({ t, groups, onClose }: { t: Partial<TenantRow>; groups: Te
   const qc = useQueryClient(), toast = useToast()
   const [f, setF] = useState({ name: t.name ?? '', phone: t.phone ?? '', email: t.email ?? '', national_id: t.national_id ?? '' })
   const [gid, setGid] = useState<string>(t.group_id ? String(t.group_id) : '')
+  const [statement, setStatement] = useState(false)
   const [lease, setLease] = useState({ rent: String(t.monthly_rent ?? ''), deposit: String(t.deposit ?? ''), start: t.start_date ?? '', end: t.end_date ?? '' })
   const leaseChanged = !!t.lease_id && (lease.rent !== String(t.monthly_rent ?? '') || lease.deposit !== String(t.deposit ?? '') || lease.start !== (t.start_date ?? '') || lease.end !== (t.end_date ?? ''))
   const leaseBad = leaseChanged && (!(Number(lease.rent) >= 0) || lease.rent === '' || !(Number(lease.deposit) >= 0) || lease.deposit === '' || !lease.start || (!!lease.end && lease.end < lease.start))
@@ -119,9 +121,10 @@ function TenantModal({ t, groups, onClose }: { t: Partial<TenantRow>; groups: Te
   const activity = useQuery({ queryKey: ['tenant-activity', t.id], queryFn: () => api<{ bills: { id: number; period: string; due_date: string; total: number; paid: number; unit_label: string }[]; payments: { id: number; paid_at: string; amount: number; method: string; reference: string | null; unit_label: string }[] }>(`/tenants/${t.id}/activity`), enabled: !!t.id })
   const status = t.id ? statusOf(t as TenantRow) : null
   return (
-    <Modal title={t.id ? t.name ?? 'Tenant' : 'Add tenant'} wide onClose={onClose} footer={
+    <Modal title={t.id ? t.name ?? 'Tenant' : 'Add tenant'} wide onClose={onClose} footer={<>
+      {t.id && <button className="btn" onClick={() => setStatement(true)}>Statement</button>}
       <button className="btn primary" disabled={!f.name.trim() || leaseBad || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : 'Save changes'}</button>
-    }>
+    </>}>
       {t.id && (
         <div className="tstats">
           <div><span>Status</span><b>{status}</b></div>
@@ -174,6 +177,7 @@ function TenantModal({ t, groups, onClose }: { t: Partial<TenantRow>; groups: Te
         </>
       )}
       <ErrorBox error={save.error ?? history.error ?? activity.error} />
+      {statement && t.id && <TenantReportModal tenants={[{ id: t.id, name: t.name ?? 'Tenant' }]} onClose={() => setStatement(false)} />}
     </Modal>
   )
 }
@@ -369,7 +373,7 @@ export function TenantsPage({ onOpenUnit }: { onOpenUnit: (id: number) => void }
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'unit', dir: 1 })
   const [sel, setSel] = useState<Set<number>>(new Set())
   const last = useRef<number | null>(null)
-  const [modal, setModal] = useState<null | 'groups' | 'edit' | 'message' | 'import' | { tenant: Partial<TenantRow> }>(null)
+  const [modal, setModal] = useState<null | 'groups' | 'edit' | 'message' | 'import' | 'report' | { tenant: Partial<TenantRow> }>(null)
 
   const q = useQuery({ queryKey: ['tenants', scope], queryFn: () => api<TenantRow[]>(`/tenants?scope=${scope}`) })
   const gq = useQuery({ queryKey: ['tenant-groups'], queryFn: () => api<TenantGroup[]>('/tenant-groups') })
@@ -509,6 +513,7 @@ export function TenantsPage({ onOpenUnit }: { onOpenUnit: (id: number) => void }
           </select>
           <button className="btn sm" onClick={() => setModal('edit')}>Edit leases…</button>
           <button className="btn sm" onClick={() => setModal('message')}>Message</button>
+          <button className="btn sm" onClick={() => setModal('report')}>Statement</button>
           <button className="btn sm" onClick={() => exportCsv(selectedRows)}>Export</button>
           <button className="btn sm ghost" onClick={() => setSel(new Set())}>Clear</button>
         </div>
@@ -531,6 +536,7 @@ export function TenantsPage({ onOpenUnit }: { onOpenUnit: (id: number) => void }
       )}
       <p className="muted small center">Tip: hold Shift to select a range. Click a column heading to sort.</p>
 
+      {modal === 'report' && <TenantReportModal tenants={selectedRows.map((t) => ({ id: t.id, name: t.name }))} onClose={() => setModal(null)} />}
       {modal === 'import' && <ImportTenantsModal onClose={() => setModal(null)} />}
       {modal === 'groups' && <GroupsModal groups={groups} onClose={() => setModal(null)} />}
       {modal === 'edit' && <BulkEditModal rows={selectedRows} groups={groups} onClose={() => setModal(null)} onDone={() => setSel(new Set())} />}

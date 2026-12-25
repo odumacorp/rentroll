@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { db, tx } from '../db.js'
 import { activeLease, HttpError, ownedTenant, ownedUnit, wrap } from '../http.js'
 import { normalisePhone } from '../mpesa.js'
+import { renderTenantReportPdf } from '../tenant-report.js'
 import { applyPayment, billsForUnit, draftToItems, insertBill, round2, summariseUnit, todayStr } from '../domain.js'
 
 export const peopleRouter = Router()
@@ -42,6 +43,21 @@ function cleanPhone(p: string | null | undefined): string | null {
   if (!p || !p.trim()) return null
   try { return normalisePhone(p) } catch { throw new HttpError(400, `"${p.trim()}" is not a valid Kenyan phone number. Use 07xx, 01xx or +254…`) }
 }
+
+/** A statement for chosen tenants, for their whole history or a date range. Registered before /tenants/:id so "report.pdf" is not read as an id. */
+peopleRouter.get('/tenants/report.pdf', wrap((req, res) => {
+  const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose a date').optional()
+  const q = z.object({ ids: z.string().regex(/^\d+(,\d+)*$/, 'Choose at least one tenant'), from: day, to: day }).parse(req.query)
+  if (q.from && q.to && q.from > q.to) throw new HttpError(400, 'The first date is after the last')
+  const ids = [...new Set(q.ids.split(',').map(Number))].slice(0, 200)
+  const owned = ids.filter((id) => db.prepare('SELECT 1 FROM tenants WHERE id = ? AND landlord_id = ?').get(id, req.auth.landlordId))
+  if (!owned.length) throw new HttpError(404, 'Tenant not found')
+  const doc = renderTenantReportPdf(req.auth.landlordId, owned, q.from, q.to)
+  res.setHeader('Content-Type', 'application/pdf')
+  res.setHeader('Content-Disposition', `attachment; filename="tenant-statement${owned.length === 1 ? `-${owned[0]}` : ''}.pdf"`)
+  doc.pipe(res)
+  doc.end()
+}))
 
 peopleRouter.post('/tenants', wrap((req, res) => {
   const b = tenantBody.extend({ group_id: groupId }).parse(req.body)
