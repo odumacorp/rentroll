@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Combo } from './Combo'
+import { COUNTIES } from '../kenya'
 import { Turnstile, TURNSTILE_SITE_KEY } from './Turnstile'
 import { Capacitor } from '@capacitor/core'
 import { adoptAdminSession, api, setToken } from '../api'
@@ -150,7 +152,7 @@ export function Landing({ onDone }: { onDone: () => void }) {
             <label className="field"><span>Business or property name</span><input value={f.business} onChange={set('business')} required /></label>
             <div className="grid2">
               <label className="field"><span>Phone</span><input value={f.phone} onChange={set('phone')} inputMode="tel" placeholder="07XX XXX XXX" required /></label>
-              <label className="field"><span>County</span><input value={f.county} onChange={set('county')} placeholder="e.g. Nakuru" /></label>
+              <div className="field"><span>County</span><Combo value={f.county} onChange={(v) => setF({ ...f, county: v })} options={COUNTIES} placeholder="e.g. Nakuru" /></div>
             </div>
             <label className="field"><span>About how many units?</span><input value={f.units} onChange={set('units')} inputMode="numeric" placeholder="e.g. 24" /></label>
             <label className="check terms"><input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} required /><span>I accept the terms and privacy policy <small>(draft, pending legal review)</small></span></label>

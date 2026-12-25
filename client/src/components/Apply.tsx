@@ -5,6 +5,8 @@ import { LOGO } from '../route'
 import { signOut } from './Pages'
 import { ErrorBox, Field, Spinner, useToast } from './ui'
 import { kes, usePlans } from './Pricing'
+import { Combo } from './Combo'
+import { COLLECTION, COUNTIES, TOWNS } from '../kenya'
 
 export const UNIT_KINDS: [string, string][] = [['single_room', 'Single room'], ['bedsitter', 'Bedsitter'], ['studio', 'Studio'], ['br1', '1 bedroom'], ['br2', '2 bedroom'], ['br3', '3 bedroom'], ['br4plus', '4+ bedroom'], ['shop', 'Shop'], ['office', 'Office'], ['other', 'Other']]
 const MODULES: [string, string][] = [['water', 'Water'], ['electricity', 'Electricity'], ['garbage', 'Garbage'], ['service_charge', 'Service charge'], ['parking', 'Parking'], ['maintenance', 'Maintenance']]
@@ -91,8 +93,8 @@ export function ApplyScreen({ name }: { name: string }) {
         <>
           <Field label="Business or landlord name"><input value={d.business} onChange={(e) => setD({ ...d, business: e.target.value })} /></Field>
           <div className="row">
-            <Field label="County"><input value={d.county} onChange={(e) => setD({ ...d, county: e.target.value })} /></Field>
-            <Field label="Town"><input value={d.town} onChange={(e) => setD({ ...d, town: e.target.value })} /></Field>
+            <Field label="County"><Combo value={d.county} onChange={(v) => setD({ ...d, county: v })} options={COUNTIES} placeholder="Start typing, e.g. Nakuru" /></Field>
+            <Field label="Town"><Combo value={d.town} onChange={(v) => setD({ ...d, town: v })} options={TOWNS} placeholder="Start typing, e.g. Naivasha" /></Field>
           </div>
           <Field label="You are a"><select value={d.role} onChange={(e) => setD({ ...d, role: e.target.value })}>{ROLES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
           {d.properties.map((p, i) => (
@@ -100,7 +102,7 @@ export function ApplyScreen({ name }: { name: string }) {
               <div className="row"><b>Property {i + 1}</b>{d.properties.length > 1 && <button className="btn ghost" onClick={() => setD({ ...d, properties: d.properties.filter((_, j) => j !== i) })}>Remove</button>}</div>
               <div className="row">
                 <Field label="Name"><input value={p.name} onChange={(e) => setProp(i, { name: e.target.value })} /></Field>
-                <Field label="Area"><input value={p.area} onChange={(e) => setProp(i, { area: e.target.value })} /></Field>
+                <Field label="Area"><Combo value={p.area} onChange={(v) => setProp(i, { area: v })} options={TOWNS} placeholder="Town or estate" /></Field>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', gap: 8 }}>
                 {UNIT_KINDS.map(([k, label]) => (
@@ -130,7 +132,14 @@ export function ApplyScreen({ name }: { name: string }) {
           <div className="row" style={{ flexWrap: 'wrap' }}>{MODULES.map(([k, label]) => (
             <label key={k} className="check"><input type="checkbox" checked={n.modules.includes(k)} onChange={(e) => setN({ ...n, modules: e.target.checked ? [...n.modules, k] : n.modules.filter((x) => x !== k) })} /> {label}</label>
           ))}</div>
-          <Field label="How do you collect rent today?"><input value={n.collection} onChange={(e) => setN({ ...n, collection: e.target.value })} placeholder="e.g. M-Pesa to my till, cash, bank" /></Field>
+          <Field label="How do you collect rent today?">
+            <select value={COLLECTION.includes(n.collection) ? n.collection : n.collection ? 'other' : ''} onChange={(e) => setN({ ...n, collection: e.target.value === 'other' ? ' ' : e.target.value })}>
+              <option value="">Choose one</option>
+              {COLLECTION.map((c) => <option key={c} value={c}>{c}</option>)}
+              <option value="other">Something else</option>
+            </select>
+          </Field>
+          {n.collection && !COLLECTION.includes(n.collection) && <Field label="Tell us how"><input autoFocus value={n.collection.trimStart()} onChange={(e) => setN({ ...n, collection: e.target.value || ' ' })} placeholder="e.g. standing order, agent collects" /></Field>}
           <Field label="Anything else we should know? (optional)"><textarea rows={3} value={n.note} onChange={(e) => setN({ ...n, note: e.target.value })} /></Field>
           <ErrorBox error={save.error} />
           <div className="row"><button className="btn" onClick={() => setStep(0)}>Back</button><button className="btn primary" disabled={save.isPending} onClick={() => save.mutate({ needs: n }, { onSuccess: () => setStep(2) })}>Save and continue</button></div>

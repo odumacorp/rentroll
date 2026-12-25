@@ -49,6 +49,7 @@ ENVIRONMENT = "staging"
 PAYMENT_PROVIDER = "manual"
 APP_URL = "https://rentroll-api-staging.rentroll-6b0.workers.dev"
 PUBLIC_API_URL = "https://rentroll-api-staging.rentroll-6b0.workers.dev"
+AUTO_APPROVE = "1"  # temporary: new accounts start a trial at once and the admin is notified. Remove to go back to manual approval.
 SKIP_EMAIL_VERIFICATION = "1"  # temporary: no email provider yet. Remove once a domain is connected.
 
 [[env.staging.d1_databases]]

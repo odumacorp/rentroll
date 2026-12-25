@@ -9,6 +9,7 @@ export interface Env {
   EMAIL?: { send(m: { from: string | { email: string; name: string }; to: string; subject: string; text: string }): Promise<{ messageId: string }> } // Cloudflare Email Sending binding (needs a domain)
   EMAIL_FROM?: string       // sender address on the onboarded domain, e.g. no-reply@yourdomain.com
   SKIP_EMAIL_VERIFICATION?: string // '1' lets new accounts in without an email code (no email provider yet). Ignored in production.
+  AUTO_APPROVE?: string     // '1' lets new accounts straight in on a trial and notifies the admin. Ignored in production.
   RESTORE_TOKEN?: string    // TEMPORARY secret that switches on the one-time database copy route. Never set in production.
   ENCRYPTION_KEY?: string   // wrangler secret; encrypts TOTP secrets and (later) Daraja credentials
 }

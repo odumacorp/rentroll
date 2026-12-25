@@ -5,6 +5,8 @@ import { BASE, LOGO } from '../route'
 import { ErrorBox, Field, Modal, Spinner, useToast } from './ui'
 import { QrCode } from './QrCode'
 import { AdminProperties } from './AdminProperties'
+import { Combo } from './Combo'
+import { COUNTIES } from '../kenya'
 import { AdminPage as StatsPage } from './Admin'
 
 export interface AdminMe { id: string; name: string; email: string; role: 'super_admin' | 'finance' | 'support' }
@@ -67,6 +69,7 @@ interface OrgRow {
   id: string; name: string; slug: string; status: string; status_reason: string | null; county: string | null; approx_units: number | null; created_at: string
   trial_ends_at: string | null; info_requested: string | null; props?: { count: number; units: number; source: 'workspace' | 'application' } | null
   owner_name: string; owner_email: string; owner_phone: string | null; email_verified: number; phone_verified: number
+  auto_approved?: number; admin_reviewed_at?: string | null; plan_id?: string | null
 }
 type Tab = 'applications' | 'payments' | 'accounts' | 'properties' | 'stats' | 'settings' | 'audit'
 const when = (s: string) => new Date(s).toLocaleString('en-KE', { timeZone: 'Africa/Nairobi', dateStyle: 'medium', timeStyle: 'short' })
@@ -75,13 +78,13 @@ const STATUS_LABEL: Record<string, string> = { pending_verification: 'Verifying'
 export function LiveAdminPage({ me }: { me: AdminMe }) {
   const [tab, setTab] = useState<Tab>('applications')
   const [acct, setAcct] = useState<string | null>(null) // an account opened from the Properties tab
-  const ov = useQuery({ queryKey: ['a-overview'], queryFn: () => api<{ counts: Record<string, number>; pending_approvals: number; signups_7d: number; messages_not_sent: number; messages_failed: number; payments_to_confirm: number }>('/admin/overview'), refetchInterval: 30_000 })
+  const ov = useQuery({ queryKey: ['a-overview'], queryFn: () => api<{ counts: Record<string, number>; pending_approvals: number; new_signups?: number; signups_7d: number; messages_not_sent: number; messages_failed: number; payments_to_confirm: number }>('/admin/overview'), refetchInterval: 30_000 })
   const c = ov.data?.counts ?? {}
   return (
     <div className="page">
       <div className="page-head"><div><h1>Admin</h1><p className="muted">{me.name} · {me.role.replace('_', ' ')}</p></div></div>
       <div className="grid4" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 10, marginBottom: 14 }}>
-        {([['Waiting for approval', ov.data?.pending_approvals ?? 0], ['Payments to confirm', ov.data?.payments_to_confirm ?? 0], ['Awaiting payment', c.awaiting_payment ?? 0], ['On trial', c.trial ?? 0], ['Active', c.active ?? 0], ['Past due / read-only', (c.past_due ?? 0) + (c.read_only ?? 0)], ['Suspended', c.suspended ?? 0], ['Sign-ups, 7 days', ov.data?.signups_7d ?? 0]] as [string, number][]).map(([t, n]) => (
+        {([['New sign-ups to review', ov.data?.new_signups ?? 0], ['Waiting for approval', ov.data?.pending_approvals ?? 0], ['Payments to confirm', ov.data?.payments_to_confirm ?? 0], ['Awaiting payment', c.awaiting_payment ?? 0], ['On trial', c.trial ?? 0], ['Active', c.active ?? 0], ['Past due / read-only', (c.past_due ?? 0) + (c.read_only ?? 0)], ['Suspended', c.suspended ?? 0], ['Sign-ups, 7 days', ov.data?.signups_7d ?? 0]] as [string, number][]).map(([t, n]) => (
           <div className="a-kpi" key={t}><small>{t}</small><div className="a-kpi-v"><b>{n}</b></div></div>
         ))}
       </div>
@@ -116,11 +119,35 @@ function Accounts({ me }: { me: AdminMe }) {
       <ErrorBox error={q.error} />
       <div className="card" style={{ overflowX: 'auto' }}>
         <table className="table"><thead><tr><th>Business</th><th>Owner</th><th>Properties</th><th>Status</th><th>Signed up</th></tr></thead>
-          <tbody>{(q.data?.items ?? []).map((o) => <tr key={o.id} className="clickable" onClick={() => setOpen(o.id)}><td><b>{o.name}</b><div className="muted small">{o.county}</div></td><td>{o.owner_name}<div className="muted small">{o.owner_email}</div></td><td>{o.props ? <><b>{o.props.count}</b> {o.props.count === 1 ? 'property' : 'properties'}<div className="muted small">{o.props.units} units{o.props.source === 'application' ? ' (applied for)' : ''}</div></> : <span className="muted">None yet</span>}</td><td>{STATUS_LABEL[o.status] ?? o.status}</td><td>{when(o.created_at)}</td></tr>)}</tbody></table>
+          <tbody>{(q.data?.items ?? []).map((o) => <tr key={o.id} className="clickable" onClick={() => setOpen(o.id)}><td><b>{o.name}</b>{!!o.auto_approved && !o.admin_reviewed_at && <span className="chip new">New</span>}<div className="muted small">{o.county}</div></td><td>{o.owner_name}<div className="muted small">{o.owner_email}</div></td><td>{o.props ? <><b>{o.props.count}</b> {o.props.count === 1 ? 'property' : 'properties'}<div className="muted small">{o.props.units} units{o.props.source === 'application' ? ' (applied for)' : ''}</div></> : <span className="muted">None yet</span>}</td><td>{STATUS_LABEL[o.status] ?? o.status}</td><td>{when(o.created_at)}</td></tr>)}</tbody></table>
         {q.data && !q.data.items.length && <p className="muted">No accounts match.</p>}
       </div>
       {open && <AccountModal id={open} me={me} onClose={() => setOpen(null)} />}
     </>
+  )
+}
+
+function EditAccount({ o, onDone }: { o: OrgRow; onDone: () => void }) {
+  const toast = useToast()
+  const plans = useQuery({ queryKey: ['a-plans'], queryFn: () => api<{ items: { id: string; name: string }[] }>('/admin/plans') })
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState(o.name), [county, setCounty] = useState(o.county ?? ''), [plan, setPlan] = useState(o.plan_id ?? ''), [why, setWhy] = useState('')
+  const save = useMutation({
+    mutationFn: () => api(`/admin/orgs/${o.id}/modify`, { body: { name, county, ...(plan ? { plan_id: plan } : {}), reason: why } }),
+    onSuccess: () => { toast('Saved'); setOpen(false); setWhy(''); onDone() },
+  })
+  if (!open) return <p><button className="btn" onClick={() => setOpen(true)}>Edit details and plan</button></p>
+  return (
+    <div className="card tight">
+      <Field label="Business name"><input value={name} onChange={(e) => setName(e.target.value)} /></Field>
+      <div className="row">
+        <Field label="County"><Combo value={county} onChange={setCounty} options={COUNTIES} /></Field>
+        <Field label="Plan"><select value={plan} onChange={(e) => setPlan(e.target.value)}><option value="">Unchanged</option>{(plans.data?.items ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
+      </div>
+      <Field label="Reason" hint="Stored in the audit log."><input value={why} onChange={(e) => setWhy(e.target.value)} /></Field>
+      <ErrorBox error={save.error} />
+      <div className="row"><button className="btn primary" disabled={save.isPending || why.trim().length < 5 || name.trim().length < 2} onClick={() => save.mutate()}>Save changes</button><button className="btn ghost" onClick={() => setOpen(false)}>Cancel</button></div>
+    </div>
   )
 }
 
@@ -146,6 +173,13 @@ function AccountModal({ id, me, onClose }: { id: string; me: AdminMe; onClose: (
           {tab === 'account' && <>
           <p><b>{STATUS_LABEL[o.status] ?? o.status}</b>{o.status_reason ? ` · ${o.status_reason}` : ''}{o.trial_ends_at ? ` · trial ends ${when(o.trial_ends_at)}` : ''}</p>
           <p className="muted small">{o.owner_name} · {o.owner_email} · {o.owner_phone} · {o.county ?? ''} · signed up {when(o.created_at)}</p>
+          {!!o.auto_approved && !o.admin_reviewed_at && (
+            <div className="card tight" style={{ borderColor: '#f59e0b' }}>
+              <p className="small"><b>New sign-up.</b> This landlord was let in automatically on a trial. Check the details, edit or suspend if something looks wrong, or mark it reviewed.</p>
+              {canNote && <button className="btn primary" disabled={act.isPending} onClick={() => act.mutate({ path: 'reviewed', body: {} })}>Mark reviewed</button>}
+            </div>
+          )}
+          {full && <EditAccount o={o} onDone={() => qc.invalidateQueries()} />}
           {full && (
             <>
               <Field label="Reason" hint="Required to suspend, reactivate or extend. It is stored in the audit log."><input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
@@ -263,7 +297,10 @@ function ApplicationModal({ app, me, onClose }: { app: AppRow; me: AdminMe; onCl
             <Field label="Billing"><select value={period} onChange={(e) => { setPeriod(e.target.value); setPreview(null) }}><option value="monthly">Monthly</option><option value="yearly">Yearly</option></select></Field>
             {mode === 'request_payment' && <><Field label="Agreed price (optional)" hint="Replaces the calculated price"><input style={{ width: 120 }} inputMode="numeric" value={price} onChange={(e) => { setPrice(e.target.value.replace(/\D/g, '')); setPreview(null) }} /></Field>{price && <Field label="Reason for the price"><input value={why} onChange={(e) => setWhy(e.target.value)} /></Field>}</>}
           </div>
-          <button className="btn" disabled={prev.isPending || (!!price && why.trim().length < 5)} onClick={() => prev.mutate()}>Preview the message</button>
+          <div className="row">
+            <button className="btn primary" disabled={approve.isPending || (!!price && why.trim().length < 5)} onClick={() => approve.mutate()}>{approve.isPending ? 'Approving…' : mode === 'request_payment' ? 'Approve and request payment' : mode === 'trial' ? 'Approve with 14-day trial' : 'Approve on Free plan'}</button>
+            <button className="btn" disabled={prev.isPending || (!!price && why.trim().length < 5)} onClick={() => prev.mutate()}>Preview the message</button>
+          </div>
           {preview && (
             <div className="card tight">
               <p className="small"><b>{preview.plan}</b> · amount to pay now: <b>{money(preview.amount)}</b></p>

@@ -93,10 +93,11 @@ admin.get('/overview', need(...ALL), async (c) => {
   const unsent = await c.env.CONTROL.prepare("SELECT COUNT(*) n FROM outbox WHERE status = 'not_sent'").first<any>()
   const pend = await c.env.CONTROL.prepare("SELECT COUNT(*) n FROM applications WHERE status IN ('submitted','info_requested')").first<any>()
   const toConfirm = await c.env.CONTROL.prepare("SELECT COUNT(*) n FROM invoice_payments WHERE status = 'submitted'").first<any>()
-  return c.json({ counts, pending_approvals: pend.n, payments_to_confirm: toConfirm.n, signups_7d: week.n, messages_failed: failed.n, messages_not_sent: unsent.n })
+  const fresh = await c.env.CONTROL.prepare('SELECT COUNT(*) n FROM orgs WHERE auto_approved = 1 AND admin_reviewed_at IS NULL').first<any>()
+  return c.json({ counts, new_signups: fresh.n, pending_approvals: pend.n, payments_to_confirm: toConfirm.n, signups_7d: week.n, messages_failed: failed.n, messages_not_sent: unsent.n })
 })
 
-const orgRow = `o.id, o.name, o.slug, o.status, o.status_reason, o.county, o.approx_units, o.created_at, o.approved_at, o.trial_ends_at, o.info_requested,
+const orgRow = `o.id, o.name, o.slug, o.status, o.status_reason, o.county, o.approx_units, o.created_at, o.approved_at, o.trial_ends_at, o.info_requested, o.auto_approved, o.admin_reviewed_at, o.plan_id,
   u.id owner_id, u.name owner_name, u.email owner_email, u.phone owner_phone, (u.email_verified_at IS NOT NULL) email_verified, (u.phone_verified_at IS NOT NULL) phone_verified`
 const ownerJoin = `FROM orgs o LEFT JOIN memberships m ON m.org_id = o.id AND m.role = 'owner' LEFT JOIN users u ON u.id = m.user_id`
 
@@ -178,6 +179,28 @@ admin.post('/orgs/:id/reactivate', need('super_admin'), async (c) => {
   const o = await loadOrg(c); if (!o) return fail(c, 404, 'Not found')
   return transition(c, o, o.suspended_from || 'active', { from: ['suspended'], reason: undefined, action: 'org.reactivated', set: { suspended_from: null },
     notify: `Your RentRoll account for ${o.name} is active again.` })
+})
+admin.post('/orgs/:id/reviewed', need('super_admin', 'support'), async (c) => {
+  const o = await loadOrg(c); if (!o) return fail(c, 404, 'Not found')
+  const a: Admin = c.get('admin')
+  await c.env.CONTROL.prepare('UPDATE orgs SET admin_reviewed_at = ? WHERE id = ?').bind(now(), o.id).run()
+  await audit(c.env, { actor: a.id, role: a.role, org: o.id, action: 'org.reviewed' })
+  return c.json({ ok: true })
+})
+/** Edit an account's business details or plan. Status changes (suspend, reactivate, trial) keep their own actions. */
+admin.post('/orgs/:id/modify', need('super_admin'), async (c) => {
+  const b = z.object({ name: z.string().trim().min(2).max(80).optional(), county: z.string().trim().max(40).optional(), plan_id: z.string().optional(), reason: z.string().trim().min(5).max(300) }).safeParse(await c.req.json().catch(() => ({})))
+  if (!b.success) return fail(c, 400, b.error.issues.map((i) => i.message).join('; '))
+  const o = await loadOrg(c); if (!o) return fail(c, 404, 'Not found')
+  const a: Admin = c.get('admin')
+  const before: Record<string, unknown> = { name: o.name, county: o.county, plan_id: o.plan_id }, after: Record<string, unknown> = {}
+  if (b.data.plan_id && !(await loadPlans(c.env)).some((p) => p.id === b.data.plan_id)) return fail(c, 400, 'Unknown plan')
+  for (const k of ['name', 'county', 'plan_id'] as const) if (b.data[k] !== undefined && b.data[k] !== (before as any)[k]) after[k] = b.data[k]
+  if (!Object.keys(after).length) return fail(c, 400, 'Nothing changed')
+  const cols = Object.keys(after) // fixed column names from the list above; values are bound
+  await c.env.CONTROL.prepare(`UPDATE orgs SET ${cols.map((k) => `${k} = ?`).join(', ')}, admin_reviewed_at = COALESCE(admin_reviewed_at, ?) WHERE id = ?`).bind(...cols.map((k) => after[k]), now(), o.id).run()
+  await audit(c.env, { actor: a.id, role: a.role, org: o.id, action: 'org.modified', detail: { reason: b.data.reason, before: Object.fromEntries(cols.map((k) => [k, before[k]])), after } })
+  return c.json({ ok: true })
 })
 admin.post('/orgs/:id/extend-trial', need('super_admin'), async (c) => {
   const b = z.object({ days: z.number().int().min(1).max(90), reason: z.string().trim().min(5).max(500) }).safeParse(await c.req.json().catch(() => ({}))); if (!b.success) return fail(c, 400, 'Give the number of days (1 to 90) and a reason')

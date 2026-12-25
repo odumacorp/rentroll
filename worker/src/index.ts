@@ -5,6 +5,7 @@ import { admin } from './admin'
 import { landlord } from './landlord'
 import { mpesa } from './mpesa'
 import { portal } from './portal'
+import { autoApprove, autoApproveOn } from './autosignup'
 import { signin, findUserForLogin } from './signin'
 import { track } from './stats'
 import { runRenewals } from './renewals'
@@ -69,6 +70,7 @@ app.post('/api/auth/register', async (c) => {
       c.env.CONTROL.prepare("UPDATE orgs SET status = 'pending_approval' WHERE id = ? AND status = 'pending_verification'").bind(orgId),
     ])
     await audit(c.env, { actor: userId, role: 'owner', org: orgId, action: 'org.email_verification_skipped' })
+    if (autoApproveOn(c.env)) await autoApprove(c.env, { id: orgId, name: business }, { id: userId, name: d.name, email, phone })
     return c.json({ token: await newSession(c, userId), needs: [] })
   }
   const emailCode = await issueCode(c.env, userId, 'verify_email', email)
@@ -122,6 +124,7 @@ app.post('/api/auth/verify', async (c) => {
   if (s.org?.status === 'pending_verification') {
     await c.env.CONTROL.prepare("UPDATE orgs SET status = 'pending_approval' WHERE id = ?").bind(s.org.id).run()
     await audit(c.env, { actor: s.user.id, role: s.role, org: s.org.id, action: 'org.email_verified' })
+    if (autoApproveOn(c.env)) await autoApprove(c.env, { id: s.org.id, name: s.org.name }, { id: s.user.id, name: s.user.name, email: s.user.email, phone: s.user.phone })
   }
   return c.json({ ok: true })
 })

@@ -422,3 +422,46 @@ describe('usage statistics (every admin sees the same numbers)', () => {
     assert.equal((await call('GET', '/admin/stats/overview', undefined, (await applicant('97')).token)).status, 401, 'landlords cannot read it')
   })
 })
+
+describe('automatic sign-up (temporary, staging)', () => {
+  test('lets the landlord straight in on a trial, alerts the admin, and the admin can review, edit, suspend and reactivate', async () => {
+    ;(env as any).AUTO_APPROVE = '1'; (env as any).SKIP_EMAIL_VERIFICATION = '1'
+    let token = ''
+    try {
+      const r = await call('POST', '/auth/register', { name: 'Auto One', business: 'Auto Court', phone: '0711222333', email: 'auto1@example.test', password: 'correct-horse-9', county: 'Nakuru', units: 5, accept_terms: true }, undefined, '192.0.2.77')
+      assert.equal(r.status, 200, JSON.stringify(r.body)); token = r.body.token
+    } finally { delete (env as any).AUTO_APPROVE; delete (env as any).SKIP_EMAIL_VERIFICATION }
+    const me = (await call('GET', '/auth/me', undefined, token)).body
+    assert.equal(me.org.status, 'trial')
+    assert.equal((await call('GET', '/buildings', undefined, token)).status, 200) // the app works straight away
+    // the admin is told (a queued or failed message is recorded) and sees it as new
+    assert.ok(await env.CONTROL.prepare("SELECT 1 FROM outbox WHERE template = 'signup.new'").first())
+    const ov = (await call('GET', '/admin/overview', undefined, S)).body
+    assert.ok(ov.new_signups >= 1)
+    const orgId = await orgIdOf('auto1@example.test')
+    const row = (await call('GET', `/admin/orgs/${orgId}`, undefined, S)).body.org
+    assert.equal(row.auto_approved, 1); assert.equal(row.admin_reviewed_at, null)
+    // edit needs a reason, a known plan, and a real change; support cannot edit
+    assert.equal((await call('POST', `/admin/orgs/${orgId}/modify`, { name: 'Auto Court Ltd' }, S)).status, 400)
+    assert.equal((await call('POST', `/admin/orgs/${orgId}/modify`, { plan_id: 'nope', reason: 'testing it' }, S)).status, 400)
+    assert.equal((await call('POST', `/admin/orgs/${orgId}/modify`, { name: 'Auto Court Ltd', reason: 'fix the name' }, SUP)).status, 403)
+    assert.equal((await call('POST', `/admin/orgs/${orgId}/modify`, { name: 'Auto Court Ltd', county: 'Nairobi', reason: 'fix the name' }, S)).status, 200)
+    const after = (await call('GET', `/admin/orgs/${orgId}`, undefined, S)).body
+    assert.equal(after.org.name, 'Auto Court Ltd'); assert.ok(after.org.admin_reviewed_at)
+    assert.ok(after.history.some((h: any) => h.action === 'org.modified'))
+    // suspend locks the landlord out of the app; reactivate brings the trial back
+    assert.equal((await call('POST', `/admin/orgs/${orgId}/suspend`, { reason: 'checking the account' }, S)).status, 200)
+    assert.equal((await call('GET', '/buildings', undefined, token)).status, 403)
+    assert.equal((await call('POST', `/admin/orgs/${orgId}/reactivate`, { reason: 'all fine now' }, S)).status, 200)
+    assert.equal((await call('GET', '/auth/me', undefined, token)).body.org.status, 'trial')
+  })
+  test('is never honoured in production', async () => {
+    ;(env as any).AUTO_APPROVE = '1'; (env as any).SKIP_EMAIL_VERIFICATION = '1'; (env as any).ENVIRONMENT = 'production'
+    const f = globalThis.fetch; globalThis.fetch = (async () => new Response('{"success":true}')) as typeof fetch; (env as any).TURNSTILE_SECRET = 't'
+    try {
+      const r = await call('POST', '/auth/register', { name: 'Auto Two', business: 'Auto Two', phone: '0711222444', email: 'auto2@example.test', password: 'correct-horse-9', accept_terms: true, turnstile: 'x' }, undefined, '192.0.2.78')
+      assert.equal(r.status, 200, JSON.stringify(r.body)); assert.deepEqual(r.body.needs, ['email'])
+      assert.equal((await call('GET', '/auth/me', undefined, r.body.token)).body.org.status, 'pending_verification')
+    } finally { globalThis.fetch = f; (env as any).ENVIRONMENT = 'development'; delete (env as any).AUTO_APPROVE; delete (env as any).SKIP_EMAIL_VERIFICATION; delete (env as any).TURNSTILE_SECRET }
+  })
+})
