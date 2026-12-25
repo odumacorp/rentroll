@@ -32,6 +32,7 @@ new_sqlite_classes = ["OrgDO"]
 "multer" = "../client/src/demo/shims/multer.ts"
 "jsonwebtoken" = "../client/src/demo/shims/jsonwebtoken.ts"
 "nodemailer" = "../client/src/demo/shims/nodemailer.ts"
+"pdfkit" = "../node_modules/pdfkit/js/pdfkit.standalone.js"
 "node:fs" = "../client/src/demo/shims/fs.ts"
 "fs" = "../client/src/demo/shims/fs.ts"
 
