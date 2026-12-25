@@ -109,7 +109,7 @@ export function BlueprintScene({ units, design, selectedId, onSelect, walls, max
           })}
         </group>
       ))}
-      {walls !== 'off' && <Walls height={walls === 'full' ? WALL_H : 0.4} rects={bp.walls} floors={fIdx} k={k} bp={bp} glass={glass} />}
+      {walls !== 'off' && !glass && <Walls height={walls === 'full' ? WALL_H : 0.4} rects={bp.walls} floors={fIdx} k={k} bp={bp} glass={glass} />}
     </group>
   )
 }
