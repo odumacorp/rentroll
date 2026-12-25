@@ -38,6 +38,19 @@ export default function App() {
   const status = (me.data as Partial<LiveMe> | undefined)?.org?.status
   const open = !LIVE || (!!status && !['pending_verification', 'pending_approval', 'suspended', 'rejected', 'closed'].includes(status)) // the data endpoints answer 403 otherwise
   useEffect(() => { if (me.data?.is_admin) adoptAdminSession(getToken()!) }, [me.data])
+  // the side panel starts right under the top bar, wherever banners above it push the bar to
+  useEffect(() => {
+    if (!unitId) return
+    const set = () => {
+      const bar = document.querySelector('.topbar')
+      const bottom = bar ? Math.max(0, Math.round(bar.getBoundingClientRect().bottom)) : 58
+      document.documentElement.style.setProperty('--panel-top', `${bottom}px`)
+    }
+    set()
+    window.addEventListener('scroll', set, { passive: true }); window.addEventListener('resize', set)
+    const t = window.setInterval(set, 1000) // banners can appear or disappear while it is open
+    return () => { window.removeEventListener('scroll', set); window.removeEventListener('resize', set); window.clearInterval(t); document.documentElement.style.removeProperty('--panel-top') }
+  }, [unitId])
   const props = useQuery({ queryKey: ['buildings'], queryFn: () => api<{ current: number; buildings: PropertyRow[] }>('/buildings'), enabled: authed && me.data?.is_admin === false && open })
   const switchTo = (id: number) => {
     setBuildingId(id)

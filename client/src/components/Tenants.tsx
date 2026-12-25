@@ -453,7 +453,7 @@ export function TenantsPage({ onOpenUnit }: { onOpenUnit: (id: number) => void }
       <td><b>{t.name}</b>{t.group_name && <div><GroupChip name={t.group_name} color={t.group_color} /></div>}</td>
       <td>{t.unit_id ? <button className="link strong" onClick={(e) => { e.stopPropagation(); onOpenUnit(t.unit_id!) }}>{t.unit_label}</button> : <span className="muted">Unassigned</span>}</td>
       {scope === 'all' && <td>{t.building_name ?? '—'}</td>}
-      <td>{t.phone ?? '—'}</td>
+      <td className="opt">{t.phone ?? '—'}</td>
       <td className="num">{t.monthly_rent ? money(t.monthly_rent) : '—'}</td>
       <td className={'num' + (t.balance > 0 ? ' neg' : '')}>{t.unit_id ? money(t.balance) : '—'}{t.days_overdue > 0 && <small className="muted"> · {t.days_overdue}d</small>}</td>
       <td>{fmtDate(t.end_date)}</td>
@@ -519,7 +519,7 @@ export function TenantsPage({ onOpenUnit }: { onOpenUnit: (id: number) => void }
           <table className="table tenants">
             <thead><tr>
               <th className="chk"><input type="checkbox" aria-label="Select all" checked={allOn} ref={(el) => { if (el) el.indeterminate = !allOn && someOn }} onChange={() => setMany(visible.map((t) => t.id), !allOn)} /></th>
-              <Th k="name">Name</Th><Th k="unit">Unit</Th>{scope === 'all' && <Th k="property">Property</Th>}<th>Phone</th><Th k="rent" num>Rent</Th><Th k="balance" num>Balance</Th><Th k="end">Lease ends</Th>
+              <Th k="name">Name</Th><Th k="unit">Unit</Th>{scope === 'all' && <Th k="property">Property</Th>}<th className="opt">Phone</th><Th k="rent" num>Rent</Th><Th k="balance" num>Balance</Th><Th k="end">Lease ends</Th>
             </tr></thead>
             <tbody>
               {sections.map((s) => (

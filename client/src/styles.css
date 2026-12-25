@@ -248,7 +248,11 @@ table.items { width: 100%; border-collapse: collapse; font-size: 14px; } table.i
   .scrim { display: none; }
   body.panel-open { overflow: auto; }
   .topbar { z-index: 40; }
-  .panel { top: 58px; height: calc(100% - 58px); }
+  .panel { top: var(--panel-top, 58px); height: calc(100% - var(--panel-top, 58px)); }
+  /* with the panel open there is less room: drop the columns the panel already shows */
+  .app.with-panel .table .opt { display: none; }
+  .app.with-panel .table { min-width: 0; }
+  .app.with-panel .table th, .app.with-panel .table td { padding-left: 10px; padding-right: 10px; }
 }
 
 /* ---------- designer & camera ---------- */
