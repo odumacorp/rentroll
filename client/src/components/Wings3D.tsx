@@ -26,11 +26,18 @@ function WallMat({ kind, w, h }: { kind: Wall; w: number; h: number }) {
 interface WingInfo { side: Side; byFloor: Map<number, UnitSummaryRow[]>; minF: number; maxF: number; startF: number; L: number; pos: [number, number, number]; rotY: number }
 interface Layout { wings: WingInfo[]; X: number; D: number; courtyard: { x0: number; x1: number; z0: number; z1: number }; topY: number }
 
+/** Width of each column on a wall: the widest unit stacked in that column on any floor. */
+function columnWidths(floors: UnitSummaryRow[][]): number[] {
+  const cols: number[] = []
+  for (const l of floors) l.forEach((u, j) => { cols[j] = Math.max(cols[j] ?? 0, drawnWidth(u)) })
+  return cols
+}
+
 export function wingsLayout(units: UnitSummaryRow[], d: Design): Layout {
   const sides = activeSides(d)
   const arr = arrangeWings(units, sides)
   // the longest floor on a side, counted in standard bays
-  const cnt = (s: Side) => Math.max(0, ...[...arr[s].values()].map((l) => l.reduce((n, u) => n + drawnWidth(u), 0) / BAY))
+  const cnt = (s: Side) => columnWidths([...arr[s].values()]).reduce((n, x) => n + x, 0) / BAY
   const has = (s: Side) => d.sides[s]
   const extra = d.extra * BAY * 0.5
   const innerDepth = (has('E') || has('W') ? Math.max(cnt('E'), cnt('W'), 4) * BAY : 8) + extra
@@ -160,9 +167,13 @@ function Wing({ w, d, selectedId, onSelect, first, walls, maxFloor, marked }: { 
   for (let f = w.startF; f <= Math.min(w.maxF, maxFloor); f++) floors.push(f)
   const roof = walls === 'full' && maxFloor >= w.maxF
   const roofY = (w.maxF + 1) * FH
-  const slots = Math.max(1, ...[...w.byFloor.values()].map((l) => l.length))
-  const slotW = Math.min(w.L / slots, BAY * 2)
-  const gridX0 = -slotW * slots / 2 // the block of slots is centred on the wall, the same on every floor
+  // shared columns: unit types differ in width, but each column is as wide as its widest unit, so floors line up
+  const cols = columnWidths([...w.byFloor.values()])
+  const colTotal = cols.reduce((n, x) => n + x, 0)
+  const grow = colTotal > 0 ? Math.min(w.L / colTotal, 1.5) : 1
+  const colW = cols.map((x) => x * grow)
+  const gridX0 = -(colW.reduce((n, x) => n + x, 0)) / 2 // the block of columns is centred, the same on every floor
+  const colX = (j: number) => gridX0 + colW.slice(0, j).reduce((n, x) => n + x, 0) + colW[j] / 2
   return (
     <group name={`wing-${w.side}`} position={w.pos} rotation={[0, w.rotY, 0]}>
       {floors.map((f) => {
@@ -177,18 +188,20 @@ function Wing({ w, d, selectedId, onSelect, first, walls, maxFloor, marked }: { 
             </group>
           )
         }
-        // one column grid for the whole wall: every floor uses the same slots, so windows line up from ground to roof
-        const n = list.length
-        const widths = list.map(() => slotW)
-        const at = (i: number) => gridX0 + slotW * (i + 0.5)
-        const edgeL = gridX0 + w.L / 2, endX = gridX0 + slotW * n, edgeR = w.L / 2 - endX
+        const widths = list.map((u, i) => Math.min(drawnWidth(u) * grow, colW[i]))
+        const at = (i: number) => colX(i)
         const fillWall = pal.a === 'brick' ? 'brick' : pal.a
+        // plain wall on both ends, and in the columns a shorter floor does not use
+        const edgeL = gridX0 + w.L / 2, endX = gridX0 + colW.reduce((n, x) => n + x, 0), edgeR = w.L / 2 - endX
+        const unusedFrom = colW.slice(0, list.length).reduce((n, x) => n + x, 0) + gridX0
         return (
           <group key={f}>
             {slab}
             <group position={[0, y, 0]}>
               {walls === 'full' && edgeL > 0.05 && <Filler x={-w.L / 2 + edgeL / 2} w={edgeL} wall={fillWall} />}
               {walls === 'full' && edgeR > 0.05 && <Filler x={endX + edgeR / 2} w={edgeR} wall={fillWall} />}
+              {walls === 'full' && endX - unusedFrom > 0.05 && <Filler x={(unusedFrom + endX) / 2} w={endX - unusedFrom} wall={fillWall} />}
+              {walls === 'full' && list.flatMap((u, i) => { const side = (colW[i] - widths[i]) / 2; return side > 0.05 ? [-1, 1].map((k) => <Filler key={`c${u.id}${k}`} x={at(i) + k * (widths[i] / 2 + side / 2)} w={side} wall={fillWall} />) : [] })}
               {list.map((u, i) => u.blank ? <AddSpot key={u.id} position={[at(i), FH / 2, 0]} size={[widths[i] - 0.2, FH - 0.3, WD - 0.2]} onAdd={() => onSelect(u.id)} /> : walls !== 'full' ? (
                 <OpenBay key={u.id} u={u} x={at(i)} bw={widths[i]} wall={i % 2 === 0 ? pal.a : pal.b} walls={walls} selected={u.id === selectedId || !!marked?.has(u.id)} onSelect={onSelect} />
               ) : (
