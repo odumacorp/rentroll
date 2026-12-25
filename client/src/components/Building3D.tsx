@@ -120,7 +120,7 @@ function extentFor(units: UnitSummaryRow[], design: Design) {
 }
 
 type Nudge = 'turnL' | 'turnR' | 'tiltUp' | 'tiltDown' | 'in' | 'out' | 'panL' | 'panR' | 'panUp' | 'panDown' | 'fit'
-type Action = { view: 'front' | 'right' | 'back' | 'left' | 'top' } | { side: Side } | { nudge: Nudge }
+type Action = { view: 'front' | 'right' | 'back' | 'left' | 'top' | 'side' } | { side: Side } | { nudge: Nudge }
 type ViewCmd = Action & { n: number }
 
 /** Camera heading that looks at each side of the plot from outside. */
@@ -154,6 +154,7 @@ function Rig({ home, homeRadius, ext, autoRotate, onInteract, cmd, focusId, topD
     let g = current()
     if ('view' in cmd) {
       if (cmd.view === 'top') g.phi = 0.12
+      else if (cmd.view === 'side') g = { ...g, theta: Math.round(g.theta / (Math.PI / 2)) * (Math.PI / 2), phi: MAX_PHI, radius: homeRadius * 1.05, target: new THREE.Vector3(...home) } // level with the floors: every storey in a row, nothing hiding the ones below
       else g = { ...g, theta: { front: 0, right: Math.PI / 2, back: Math.PI, left: -Math.PI / 2 }[cmd.view], phi: 1.12 }
     } else if ('side' in cmd) {
       g = { ...overview(), theta: SIDE_THETA[cmd.side] }
@@ -315,7 +316,7 @@ export function Building3D({ units, design, selectedId, onSelect, onFail, compac
       </Boundary>
       <div className="cam-bar" role="group" aria-label="Camera">
         <button className={auto ? 'on' : ''} aria-pressed={auto} onClick={() => setAuto(!auto)} title="Rotate automatically">⟳ Auto-rotate</button>
-        {(['front', 'right', 'back', 'left', 'top'] as const).map((v) => <button key={v} onClick={() => go({ view: v })}>{v[0].toUpperCase() + v.slice(1)}</button>)}
+        {(['front', 'right', 'back', 'left', 'side', 'top'] as const).map((v) => <button key={v} onClick={() => go({ view: v })} title={v === 'side' ? 'Look straight at the building from the side, level with the floors' : undefined}>{v === 'side' ? 'Side view' : v[0].toUpperCase() + v.slice(1)}</button>)}
         <button className={walls !== 'full' ? 'on' : ''} onClick={() => setWalls(WALL_MODES[(WALL_MODES.indexOf(walls) + 1) % WALL_MODES.length])} title="Hide walls to see inside">Walls: {walls === 'full' ? 'shown' : walls === 'low' ? 'low' : 'hidden'}</button>
         {floors.length > 1 && (
           <select aria-label="Floors shown" value={pickedFloor === Infinity ? '' : `${only ? 'o' : 'u'}${pickedFloor}`} onChange={(e) => { const v = e.target.value; if (!v) { setFloorPick(null); setOnly(false) } else { setOnly(v[0] === 'o'); setFloorPick(Number(v.slice(1))) } }}>
