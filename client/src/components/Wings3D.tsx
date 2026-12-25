@@ -161,12 +161,14 @@ function Pilotis({ L }: { L: number }) {
   )
 }
 
-function Wing({ w, d, selectedId, onSelect, first, walls, maxFloor, marked }: { w: WingInfo; d: Design; selectedId: number | null; onSelect: (id: number) => void; first: boolean; walls: WallMode; maxFloor: number; marked?: ReadonlySet<number> }) {
+function Wing({ w, d, selectedId, onSelect, first, walls, maxFloor, minFloor = -Infinity, marked }: { w: WingInfo; d: Design; selectedId: number | null; onSelect: (id: number) => void; first: boolean; walls: WallMode; maxFloor: number; minFloor?: number; marked?: ReadonlySet<number> }) {
   const pal = PAL[d.palette]
   const floors: number[] = []
-  for (let f = w.startF; f <= Math.min(w.maxF, maxFloor); f++) floors.push(f)
+  const lo = Math.max(w.startF, minFloor)
+  const base = Number.isFinite(minFloor) ? Math.max(minFloor, w.startF) : 0 // a single floor sits on the ground
+  for (let f = lo; f <= Math.min(w.maxF, maxFloor); f++) floors.push(f)
   const roof = walls === 'full' && maxFloor >= w.maxF
-  const roofY = (w.maxF + 1) * FH
+  const roofY = (w.maxF + 1 - base) * FH
   // shared columns: unit types differ in width, but each column is as wide as its widest unit, so floors line up
   const cols = columnWidths([...w.byFloor.values()])
   const colTotal = cols.reduce((n, x) => n + x, 0)
@@ -178,7 +180,7 @@ function Wing({ w, d, selectedId, onSelect, first, walls, maxFloor, marked }: { 
     <group name={`wing-${w.side}`} position={w.pos} rotation={[0, w.rotY, 0]}>
       {floors.map((f) => {
         const list = w.byFloor.get(f)
-        const y = f * FH
+        const y = (f - base) * FH
         const slab = <mesh position={[0, y + SLAB / 2, 0]}><boxGeometry args={[w.L + 0.2, SLAB, WD + 0.2]} /><meshStandardMaterial color="#f6f4ef" /></mesh>
         if (!list) {
           return (
@@ -356,13 +358,13 @@ function WingTag({ text, on, position }: { text: string; on: boolean; position: 
   )
 }
 
-export function WingsScene({ units, design, selectedId, onSelect, walls, maxFloor, tags, marked }: { units: UnitSummaryRow[]; design: Design; selectedId: number | null; onSelect: (id: number) => void; walls: WallMode; maxFloor: number; tags?: Side[]; marked?: ReadonlySet<number> }) {
+export function WingsScene({ units, design, selectedId, onSelect, walls, maxFloor, minFloor = -Infinity, tags, marked }: { units: UnitSummaryRow[]; design: Design; selectedId: number | null; onSelect: (id: number) => void; walls: WallMode; maxFloor: number; minFloor?: number; tags?: Side[]; marked?: ReadonlySet<number> }) {
   const l = useMemo(() => wingsLayout(units, design), [units, design])
   return (
     <group>
       <Compound l={l} d={walls === 'off' ? { ...design, wall: false } : design} />
-      {l.wings.map((w, i) => <Wing key={w.side} w={w} d={design} selectedId={selectedId} onSelect={onSelect} first={i === 0} walls={walls} maxFloor={maxFloor} marked={marked} />)}
-      {l.wings.map((w) => <WingTag key={w.side} text={SIDE_NAME[w.side]} on={!!tags?.includes(w.side)} position={[w.pos[0], (Math.min(w.maxF, maxFloor) + 1) * FH + 1.6, w.pos[2]]} />)}
+      {l.wings.map((w, i) => <Wing key={w.side} w={w} d={design} selectedId={selectedId} onSelect={onSelect} first={i === 0} walls={walls} maxFloor={maxFloor} minFloor={minFloor} marked={marked} />)}
+      {l.wings.map((w) => <WingTag key={w.side} text={SIDE_NAME[w.side]} on={!!tags?.includes(w.side)} position={[w.pos[0], (Math.min(w.maxF, maxFloor) + 1 - (Number.isFinite(minFloor) ? minFloor : 0)) * FH + 1.6, w.pos[2]]} />)}
     </group>
   )
 }

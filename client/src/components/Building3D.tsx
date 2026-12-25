@@ -75,10 +75,10 @@ function stackLayout(units: UnitSummaryRow[]) {
   return { floors, colW, total, bw: total + 0.4, bd: maxRows * (D + GAP) + 0.4 }
 }
 
-function StackScene({ units, selectedId, onSelect, walls, maxFloor, marked }: { units: UnitSummaryRow[]; selectedId: number | null; onSelect: (id: number) => void; walls: WallMode; maxFloor: number; marked?: ReadonlySet<number> }) {
+function StackScene({ units, selectedId, onSelect, walls, maxFloor, minFloor = -Infinity, marked }: { units: UnitSummaryRow[]; selectedId: number | null; onSelect: (id: number) => void; walls: WallMode; maxFloor: number; minFloor?: number; marked?: ReadonlySet<number> }) {
   const h = walls === 'full' ? H : walls === 'low' ? 0.4 : 0.1
   const { floors, colW, total, bw, bd } = useMemo(() => stackLayout(units), [units])
-  const shown = floors.filter((f) => f.floor <= maxFloor)
+  const shown = floors.filter((f) => f.floor <= maxFloor && f.floor >= minFloor)
   const roofY = Math.max(0, shown.length - 1) * FLOOR_H + H + 0.04 // underside of the roof slab, just above the top floor's blocks
   const top = roofY + SLAB
   const colX = (j: number) => -total / 2 + colW.slice(0, j).reduce((n, x) => n + x, 0) + colW[j] / 2
@@ -261,12 +261,14 @@ export function Building3D({ units, design, selectedId, onSelect, onFail, compac
   const [cmd, setCmd] = useState<ViewCmd | null>(null)
   const [walls, setWalls] = useState<WallMode>('full')
   const [floorPick, setFloorPick] = useState<number | null>(null)
+  const [only, setOnly] = useState(false) // show just the picked floor instead of everything up to it
   const floors = useMemo(() => [...new Set(units.map((u) => u.floor))].sort((a, b) => a - b), [units])
   const pickedFloor = floorPick !== null && floors.includes(floorPick) ? floorPick : Infinity
   const focus = selectedId === null ? undefined : units.find((u) => u.id === selectedId)
   // the viewed unit must be visible: wings show it from outside, the other styles lift off the floors above it
   const maxFloor = !focus ? pickedFloor : design.template === 'wings' ? Math.max(pickedFloor, focus.floor) : focus.floor
-  const view = { walls, maxFloor, marked }
+  const minFloor = !focus && only && pickedFloor !== Infinity ? pickedFloor : -Infinity
+  const view = { walls, maxFloor, minFloor, marked }
   useEffect(() => { if (selectedId !== null) setAuto(false) }, [selectedId])
   const ext = useMemo(() => extentFor(units, design), [units, design])
   const target = useMemo<[number, number, number]>(() => [0, ext.height * 0.38, 0], [ext.height])
@@ -316,9 +318,10 @@ export function Building3D({ units, design, selectedId, onSelect, onFail, compac
         {(['front', 'right', 'back', 'left', 'top'] as const).map((v) => <button key={v} onClick={() => go({ view: v })}>{v[0].toUpperCase() + v.slice(1)}</button>)}
         <button className={walls !== 'full' ? 'on' : ''} onClick={() => setWalls(WALL_MODES[(WALL_MODES.indexOf(walls) + 1) % WALL_MODES.length])} title="Hide walls to see inside">Walls: {walls === 'full' ? 'shown' : walls === 'low' ? 'low' : 'hidden'}</button>
         {floors.length > 1 && (
-          <select aria-label="Floors shown" value={pickedFloor === Infinity ? '' : pickedFloor} onChange={(e) => setFloorPick(e.target.value === '' ? null : Number(e.target.value))}>
+          <select aria-label="Floors shown" value={pickedFloor === Infinity ? '' : `${only ? 'o' : 'u'}${pickedFloor}`} onChange={(e) => { const v = e.target.value; if (!v) { setFloorPick(null); setOnly(false) } else { setOnly(v[0] === 'o'); setFloorPick(Number(v.slice(1))) } }}>
             <option value="">All floors</option>
-            {floors.map((f) => <option key={f} value={f}>Up to {floorName(f)}</option>)}
+            <optgroup label="Just one floor">{floors.map((f) => <option key={`o${f}`} value={`o${f}`}>{floorName(f)} only</option>)}</optgroup>
+            <optgroup label="From the ground up">{floors.map((f) => <option key={`u${f}`} value={`u${f}`}>Up to {floorName(f)}</option>)}</optgroup>
           </select>
         )}
       </div>

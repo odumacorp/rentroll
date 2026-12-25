@@ -78,7 +78,7 @@ function Walls({ rects, floors, height, k, bp }: { height: number; rects: [numbe
   )
 }
 
-export function BlueprintScene({ units, design, selectedId, onSelect, walls, maxFloor, marked }: { units: UnitSummaryRow[]; design: Design; selectedId: number | null; onSelect: (id: number) => void; walls: WallMode; maxFloor: number; marked?: ReadonlySet<number> }) {
+export function BlueprintScene({ units, design, selectedId, onSelect, walls, maxFloor, minFloor = -Infinity, marked }: { units: UnitSummaryRow[]; design: Design; selectedId: number | null; onSelect: (id: number) => void; walls: WallMode; maxFloor: number; minFloor?: number; marked?: ReadonlySet<number> }) {
   const bp = design.blueprint
   const floorList = useMemo(() => [...new Set(units.map((u) => u.floor))].sort((a, b) => a - b), [units])
   const byFloor = useMemo(() => {
@@ -88,7 +88,7 @@ export function BlueprintScene({ units, design, selectedId, onSelect, walls, max
   }, [units, floorList])
   if (!bp) return <mesh position={[0, 0.5, 0]}><boxGeometry args={[4, 1, 4]} /><meshStandardMaterial color="#cbd5e1" /></mesh>
   const k = WORLD / Math.max(bp.w, bp.h)
-  const shown = floorList.filter((f) => f <= maxFloor)
+  const shown = floorList.filter((f) => f <= maxFloor && f >= minFloor)
   const fIdx = shown.map((_, i) => i)
   return (
     <group>
