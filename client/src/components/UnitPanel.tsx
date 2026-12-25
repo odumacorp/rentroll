@@ -23,12 +23,17 @@ function Gallery({ d }: { d: UnitDetail }) {
     <div className="gallery">
       {cur ? (
         <a className="cover" href={assetUrl(cur.url) ?? ''} target="_blank" rel="noreferrer"><img src={assetUrl(cur.url) ?? ''} alt={cur.caption ?? `Unit ${d.unit.label}`} />{cur.is_cover ? <span className="cover-tag">Cover</span> : null}</a>
-      ) : <div className="cover empty">No photos yet</div>}
-      <div className="thumbs">
+      ) : null}
+      {!photos.length && (
+        <button type="button" className="photo-slim" onClick={() => input.current?.click()} disabled={up.isPending}>
+          <span aria-hidden>📷</span> {up.isPending ? 'Uploading…' : 'Add photos'} <small>optional</small>
+        </button>
+      )}
+      <div className="thumbs" hidden={!photos.length}>
         {photos.map((p, i) => <button key={p.id} className={i === idx ? 'on' : ''} onClick={() => setIdx(i)} aria-label={p.caption ?? `Photo ${i + 1}`}><img src={p.url} alt="" loading="lazy" /></button>)}
         <button className="add-photo" onClick={() => input.current?.click()} disabled={up.isPending}>{up.isPending ? '…' : '+ Add'}</button>
-        <input ref={input} type="file" accept="image/*" multiple hidden onChange={(e) => { if (e.target.files?.length) up.mutate(e.target.files); e.target.value = '' }} />
       </div>
+      <input ref={input} type="file" accept="image/*" multiple hidden onChange={(e) => { if (e.target.files?.length) up.mutate(e.target.files); e.target.value = '' }} />
       {cur && (
         <div className="photo-actions">
           {!cur.is_cover && <button className="link" onClick={() => cover.mutate(cur.id)}>Make cover</button>}
