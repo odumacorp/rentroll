@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import type { BuildingResponse, TenantGroup, TenantRow } from '../types'
 import { money, parseNum, todayStr } from '../util'
+import { validKePhone } from '../kenya'
 import { ErrorBox, Field, Modal, useToast } from './ui'
 
 const digits = (s: string) => s.replace(/\D/g, '')
@@ -31,7 +32,7 @@ export function QuickAddTenant({ groups, existing, onClose }: { groups: TenantGr
   const deposit = depositEdit ?? rent
 
   const dupe = p.phone.trim().length >= 9 ? existing.find((t) => t.phone && digits(t.phone).slice(-9) === digits(p.phone).slice(-9)) : undefined
-  const phoneBad = !!p.phone.trim() && digits(p.phone).length < 9
+  const phoneBad = !!p.phone.trim() && !validKePhone(p.phone)
   const emailBad = !!p.email.trim() && !/^\S+@\S+\.\S+$/.test(p.email.trim())
   const rentBad = !!unit && (parseNum(rent) === null || (parseNum(rent) ?? 0) < 0)
   // Recorded as paid in full by default; change it, or tap Not paid yet, when the tenant has not paid
@@ -79,7 +80,7 @@ export function QuickAddTenant({ groups, existing, onClose }: { groups: TenantGr
       <form onSubmit={(e) => { e.preventDefault(); void submit(true) }}>
         <Field label="Full name"><input ref={nameRef} value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} autoComplete="off" autoFocus placeholder="e.g. Grace Wanjiru" /></Field>
         <div className="grid2">
-          <Field label="Phone" hint={phoneBad ? 'Too short. Use a number like 0712 345 678' : undefined}><input value={p.phone} onChange={(e) => setP({ ...p, phone: e.target.value })} inputMode="tel" placeholder="07XX XXX XXX" aria-invalid={phoneBad} /></Field>
+          <Field label="Phone" hint={phoneBad ? 'Use 07xx, 01xx or +254… e.g. 0712 345 678' : undefined}><input value={p.phone} onChange={(e) => setP({ ...p, phone: e.target.value })} inputMode="tel" placeholder="07XX XXX XXX" aria-invalid={phoneBad} /></Field>
           <Field label="Email (optional)" hint={emailBad ? 'That email does not look right' : undefined}><input value={p.email} onChange={(e) => setP({ ...p, email: e.target.value })} type="email" aria-invalid={emailBad} /></Field>
         </div>
         {dupe && <p className="small" role="status" style={{ background: '#fef9c3', border: '1px solid #fde047', borderRadius: 10, padding: '6px 10px' }}>{dupe.name} already has this number{dupe.unit_label ? ` (${dupe.unit_label})` : ''}. You can still save.</p>}

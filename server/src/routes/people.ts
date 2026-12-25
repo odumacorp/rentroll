@@ -37,11 +37,17 @@ peopleRouter.get('/tenants', wrap((req, res) => {
   }))
 }))
 
+/** Blank stays blank; anything else must be a Kenyan mobile (07xx, 01xx, +254…, 254…) and is stored as 2547XXXXXXXX / 2541XXXXXXXX. */
+function cleanPhone(p: string | null | undefined): string | null {
+  if (!p || !p.trim()) return null
+  try { return normalisePhone(p) } catch { throw new HttpError(400, `"${p.trim()}" is not a valid Kenyan phone number. Use 07xx, 01xx or +254…`) }
+}
+
 peopleRouter.post('/tenants', wrap((req, res) => {
   const b = tenantBody.extend({ group_id: groupId }).parse(req.body)
   checkGroup(b.group_id, req.auth.landlordId)
   const id = db.prepare('INSERT INTO tenants (landlord_id, name, phone, email, national_id, group_id) VALUES (?,?,?,?,?,?)')
-    .run(req.auth.landlordId, b.name, b.phone || null, b.email || null, b.national_id || null, b.group_id ?? null).lastInsertRowid
+    .run(req.auth.landlordId, b.name, cleanPhone(b.phone), b.email || null, b.national_id || null, b.group_id ?? null).lastInsertRowid
   res.json(db.prepare('SELECT * FROM tenants WHERE id = ?').get(id))
 }))
 
@@ -144,7 +150,7 @@ peopleRouter.put('/tenants/:id', wrap((req, res) => {
   const b = tenantBody.extend({ group_id: groupId }).parse(req.body)
   if (b.group_id !== undefined) checkGroup(b.group_id, req.auth.landlordId)
   db.prepare('UPDATE tenants SET name=?, phone=?, email=?, national_id=?, group_id=? WHERE id=?')
-    .run(b.name, b.phone || null, b.email || null, b.national_id || null, b.group_id === undefined ? t.group_id : b.group_id, t.id)
+    .run(b.name, cleanPhone(b.phone), b.email || null, b.national_id || null, b.group_id === undefined ? t.group_id : b.group_id, t.id)
   res.json(db.prepare('SELECT * FROM tenants WHERE id = ?').get(t.id))
 }))
 
@@ -249,7 +255,7 @@ peopleRouter.post('/units/:id/lease', wrap((req, res) => {
     let tenantId = b.tenant_id
     if (tenantId) ownedTenant(tenantId, req.auth.landlordId)
     else if (b.tenant) tenantId = Number(db.prepare('INSERT INTO tenants (landlord_id, name, phone, email, national_id) VALUES (?,?,?,?,?)')
-      .run(req.auth.landlordId, b.tenant.name, b.tenant.phone || null, b.tenant.email || null, b.tenant.national_id || null).lastInsertRowid)
+      .run(req.auth.landlordId, b.tenant.name, cleanPhone(b.tenant.phone), b.tenant.email || null, b.tenant.national_id || null).lastInsertRowid)
     else throw new HttpError(400, 'Choose or enter a tenant')
     const id = db.prepare('INSERT INTO leases (unit_id, tenant_id, start_date, end_date, monthly_rent, deposit, garbage) VALUES (?,?,?,?,?,?,?)')
       .run(unit.id, tenantId, b.start_date, b.end_date || null, b.monthly_rent, b.deposit, b.garbage).lastInsertRowid

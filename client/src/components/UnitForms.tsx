@@ -1,3 +1,4 @@
+import { validKePhone } from '../kenya'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
@@ -12,7 +13,7 @@ export function TenantFields({ v, set }: { v: { name: string; phone: string; ema
     <>
       <Field label="Full name"><input value={v.name} onChange={(e) => set({ name: e.target.value })} autoComplete="off" /></Field>
       <div className="grid2">
-        <Field label="Phone"><input value={v.phone} onChange={(e) => set({ phone: e.target.value })} inputMode="tel" placeholder="07XX XXX XXX" /></Field>
+        <Field label="Phone" hint={v.phone.trim() && !validKePhone(v.phone) ? 'Use 07xx, 01xx or +254… e.g. 0712 345 678' : undefined}><input value={v.phone} onChange={(e) => set({ phone: e.target.value })} inputMode="tel" placeholder="07XX XXX XXX" aria-invalid={!!v.phone.trim() && !validKePhone(v.phone)} /></Field>
         <Field label="Email"><input value={v.email} onChange={(e) => set({ email: e.target.value })} type="email" /></Field>
       </div>
       <Field label="National ID"><input value={v.national_id} onChange={(e) => set({ national_id: e.target.value })} /></Field>
