@@ -34,6 +34,21 @@ describe('sign-up and verification', () => {
     assert.equal((await signup('1', { password: 'short' })).status, 400)
     assert.equal((await signup('1', { phone: '12345' })).status, 400)
   })
+  test('with the temporary skip switch on, staging lets people in without a code; production never does', async () => {
+    const real = { ...env }; let realFetch: typeof fetch | undefined
+    ;(env as any).SKIP_EMAIL_VERIFICATION = '1'
+    try {
+      const r = await signup('90'); assert.equal(r.status, 200, JSON.stringify(r.body))
+      assert.deepEqual(r.body.needs, [])
+      const me = (await call('GET', '/auth/me', undefined, r.body.token)).body
+      assert.equal(me.org.status, 'pending_approval'); assert.equal(me.user.email_verified, true)
+      ;(env as any).ENVIRONMENT = 'production'
+      realFetch = globalThis.fetch; globalThis.fetch = (async () => new Response('{"success":true}')) as typeof fetch // bot check and breached-password lookup
+      ;(env as any).TURNSTILE_SECRET = 'test'
+      const p = await signup('91', { turnstile: 'ok' }); assert.equal(p.status, 200)
+      assert.deepEqual(p.body.needs, ['email'])
+    } finally { if (realFetch) globalThis.fetch = realFetch; Object.assign(env, real); delete (env as any).SKIP_EMAIL_VERIFICATION; delete (env as any).TURNSTILE_SECRET }
+  })
   test('new account is locked until the email is verified, then waits for approval', async () => {
     const r = await signup('10'); assert.equal(r.status, 200)
     const t = r.body.token

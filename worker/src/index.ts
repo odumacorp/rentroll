@@ -62,6 +62,15 @@ app.post('/api/auth/register', async (c) => {
     c.env.CONTROL.prepare('INSERT INTO applications (id, org_id, user_id) VALUES (?,?,?)').bind(randomHex(12), orgId, userId),
   ])
   await audit(c.env, { actor: userId, role: 'owner', org: orgId, action: 'org.registered' })
+  // Until an email provider is connected, staging can let people in without a code. Never honoured in production.
+  if (c.env.SKIP_EMAIL_VERIFICATION === '1' && c.env.ENVIRONMENT !== 'production') {
+    await c.env.CONTROL.batch([
+      c.env.CONTROL.prepare('UPDATE users SET email_verified_at = ? WHERE id = ?').bind(now(), userId),
+      c.env.CONTROL.prepare("UPDATE orgs SET status = 'pending_approval' WHERE id = ? AND status = 'pending_verification'").bind(orgId),
+    ])
+    await audit(c.env, { actor: userId, role: 'owner', org: orgId, action: 'org.email_verification_skipped' })
+    return c.json({ token: await newSession(c, userId), needs: [] })
+  }
   const emailCode = await issueCode(c.env, userId, 'verify_email', email)
   const token = await newSession(c, userId)
   return c.json({ token, needs: ['email'], ...(c.env.ENVIRONMENT === 'development' ? { dev_codes: { email: emailCode } } : {}) })

@@ -8,5 +8,6 @@ export interface Env {
   PAYMENT_PROVIDER?: string // 'manual' (default). Others are not built yet
   EMAIL?: { send(m: { from: string | { email: string; name: string }; to: string; subject: string; text: string }): Promise<{ messageId: string }> } // Cloudflare Email Sending binding (needs a domain)
   EMAIL_FROM?: string       // sender address on the onboarded domain, e.g. no-reply@yourdomain.com
+  SKIP_EMAIL_VERIFICATION?: string // '1' lets new accounts in without an email code (no email provider yet). Ignored in production.
   ENCRYPTION_KEY?: string   // wrangler secret; encrypts TOTP secrets and (later) Daraja credentials
 }
