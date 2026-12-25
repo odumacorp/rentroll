@@ -174,15 +174,24 @@ function Wing({ w, d, selectedId, onSelect, first, walls, maxFloor, marked }: { 
             </group>
           )
         }
-        const widths = list.map(drawnWidth)
-        const used = widths.reduce((a, b) => a + b, 0), rest = Math.max(0, (w.L - used) / 2)
-        const at = (i: number) => -used / 2 + widths.slice(0, i).reduce((a, b) => a + b, 0) + widths[i] / 2
+        // units run from one end of the wall to the other: bays widen a little to fill it, any left-over becomes even gaps between them
+        const base = list.map(drawnWidth)
+        const baseUsed = base.reduce((a, b) => a + b, 0)
+        const grow = baseUsed > 0 ? Math.min(w.L / baseUsed, 1.6) : 1
+        const widths = base.map((x) => x * grow)
+        const used = widths.reduce((a, b) => a + b, 0)
+        const n = list.length
+        const gap = n > 1 ? Math.max(0, (w.L - used) / (n - 1)) : 0
+        const lead = n > 1 ? 0 : Math.max(0, (w.L - used) / 2) // a lone unit stays centred
+        const at = (i: number) => -w.L / 2 + lead + widths.slice(0, i).reduce((a, b) => a + b, 0) + gap * i + widths[i] / 2
+        const fillWall = pal.a === 'brick' ? 'brick' : pal.a
         return (
           <group key={f}>
             {slab}
             <group position={[0, y, 0]}>
-              {walls === 'full' && <Filler x={-w.L / 2 + rest / 2} w={rest} wall={pal.a === 'brick' ? 'brick' : pal.a} />}
-              {walls === 'full' && <Filler x={w.L / 2 - rest / 2} w={rest} wall={pal.a === 'brick' ? 'brick' : pal.a} />}
+              {walls === 'full' && lead > 0.05 && <Filler x={-w.L / 2 + lead / 2} w={lead} wall={fillWall} />}
+              {walls === 'full' && lead > 0.05 && <Filler x={w.L / 2 - lead / 2} w={lead} wall={fillWall} />}
+              {walls === 'full' && gap > 0.05 && list.slice(0, -1).map((u, i) => <Filler key={`g${u.id}`} x={at(i) + widths[i] / 2 + gap / 2} w={gap} wall={fillWall} />)}
               {list.map((u, i) => u.blank ? <AddSpot key={u.id} position={[at(i), FH / 2, 0]} size={[widths[i] - 0.2, FH - 0.3, WD - 0.2]} onAdd={() => onSelect(u.id)} /> : walls !== 'full' ? (
                 <OpenBay key={u.id} u={u} x={at(i)} bw={widths[i]} wall={i % 2 === 0 ? pal.a : pal.b} walls={walls} selected={u.id === selectedId || !!marked?.has(u.id)} onSelect={onSelect} />
               ) : (
