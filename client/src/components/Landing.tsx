@@ -5,7 +5,7 @@ import { adoptAdminSession, api, setToken } from '../api'
 import { ErrorBox } from './ui'
 import { action, pageview } from '../track'
 import { BASE, LOGO, adminUrl, hasAdminSession } from '../route'
-import { DEMO_SITE, LIVE } from '../live'
+import { DEMO_SITE, LIVE, LIVE_APP, ON_DEMO_SITE } from '../live'
 import { PricingTable } from './Pricing'
 import { AltMethods, CodePanel, passkeySignIn } from './SignInMethods'
 
@@ -128,6 +128,8 @@ export function Landing({ onDone }: { onDone: () => void }) {
     window.addEventListener('scroll', top, { passive: true })
     return () => { io.disconnect(); window.removeEventListener('scroll', top) }
   }, [])
+  // On the public demo, signing up happens in the real app, not in the sample-data sandbox.
+  useEffect(() => { if (ON_DEMO_SITE && view === 'signup') location.assign(LIVE_APP) }, [view])
   const jump = (id: string) => { setMenu(false); if (id === 'top') window.scrollTo({ top: 0, behavior: 'smooth' }); else document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }) }
   const open = (v: View) => { setErr(null); if (v !== 'landing') action(v === 'signup' ? 'signup_open' : 'login_open'); setView(v) }
   const demo = () => (LIVE ? location.assign(DEMO_SITE) : go('/auth/login', { email: 'demo@rentroll.test', password: 'demo1234' }))
