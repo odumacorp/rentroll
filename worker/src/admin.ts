@@ -5,6 +5,7 @@ import { statsRoutes } from './stats'
 import { audit, clientIp, fail, limited, now, orgCall, queueMessage, type C } from './lib'
 import { addDays, kes, loadPlans, priceFor, recommend, type Period, type Plan } from './billing'
 import { applyConfirmedPayment, createInvoice, getPaymentDetails, getSetting, paymentRequestText } from './subscription'
+import { seedWorkspace } from './autosignup'
 import { newTotpSecret, seal, totpUri, totpValid, unseal } from './totp'
 import type { Env } from './env'
 
@@ -202,6 +203,20 @@ admin.post('/orgs/:id/modify', need('super_admin'), async (c) => {
   await audit(c.env, { actor: a.id, role: a.role, org: o.id, action: 'org.modified', detail: { reason: b.data.reason, before: Object.fromEntries(cols.map((k) => [k, before[k]])), after } })
   return c.json({ ok: true })
 })
+/** Builds the properties and units the landlord asked for at sign-up. Does nothing if the workspace already has units, so it never overwrites real data. */
+admin.post('/orgs/:id/seed-units', need('super_admin'), async (c) => {
+  const o = await loadOrg(c); if (!o) return fail(c, 404, 'Not found')
+  if (['pending_verification', 'pending_approval', 'rejected'].includes(o.status)) return fail(c, 409, 'The account has no workspace yet.')
+  const before = await unitsOf(c.env, o.id).catch(() => null)
+  const had = (before?.buildings ?? []).reduce((n: number, b: any) => n + b.units, 0)
+  if (had > 0) return fail(c, 409, `The workspace already has ${had} units, so nothing was changed.`)
+  await seedWorkspace(c.env, o.id)
+  const a: Admin = c.get('admin')
+  const after = await unitsOf(c.env, o.id).catch(() => null)
+  const now_ = (after?.buildings ?? []).reduce((n: number, b: any) => n + b.units, 0)
+  await audit(c.env, { actor: a.id, role: a.role, org: o.id, action: 'org.units_seeded', detail: { units: now_ } })
+  return c.json({ ok: true, units: now_ })
+})
 admin.post('/orgs/:id/extend-trial', need('super_admin'), async (c) => {
   const b = z.object({ days: z.number().int().min(1).max(90), reason: z.string().trim().min(5).max(500) }).safeParse(await c.req.json().catch(() => ({}))); if (!b.success) return fail(c, 400, 'Give the number of days (1 to 90) and a reason')
   const o = await loadOrg(c); if (!o) return fail(c, 404, 'Not found')
@@ -312,6 +327,7 @@ admin.post('/applications/:id/approve', need('super_admin'), async (c) => {
   }
   await c.env.CONTROL.prepare("UPDATE applications SET status = 'approved', updated_at = ? WHERE id = ?").bind(now(), x.r.id).run()
   await audit(c.env, { actor: a.id, role: a.role, org: x.r.org_id, action: 'application.approved', detail: { ref: x.r.ref, mode: x.d.mode, plan: x.plan.id, units: x.units, period: x.period, amount: x.amount, list_amount: x.listAmount, override: x.d.override, before: 'pending_approval', after: x.d.mode === 'request_payment' ? 'awaiting_payment' : x.d.mode === 'trial' ? 'trial' : 'active' } })
+  await seedWorkspace(c.env, x.r.org_id).catch(() => { /* the landlord can still add units by hand */ })
   await queueMessage(c.env, 'email', owner, 'application.approved', message)
   return c.json({ ok: true, status: x.d.mode === 'request_payment' ? 'awaiting_payment' : x.d.mode === 'trial' ? 'trial' : 'active', invoice: invoice && { number: (await c.env.CONTROL.prepare('SELECT number FROM invoices WHERE id = ?').bind(invoice.id).first<any>()).number, amount_due: invoice.amount_due }, whatsapp_text: message })
 })
@@ -543,7 +559,7 @@ admin.get('/orgs/:id/overview', need(...ALL), async (c) => {
   const org = await c.env.CONTROL.prepare('SELECT plan_id, billing_period, period_end, credit_balance FROM orgs WHERE id = ?').bind(o.id).first<any>()
   const grant = await activeGrant(c.env, o.id)
   const a: Admin = c.get('admin')
-  return c.json({ org: o, billing: org, invoices, properties: ov?.buildings ?? [], totals: ov ? { tenants: ov.tenants, bills: ov.bills, payments: ov.payments, last_activity: ov.last_activity } : null, support_access: grant ? { active: true, expires_at: grant.expires_at } : { active: false }, can: { bill: ['super_admin', 'finance'].includes(a.role), workspace: ['super_admin', 'support'].includes(a.role) } })
+  return c.json({ org: o, billing: org, invoices, properties: ov?.buildings ?? [], totals: ov ? { tenants: ov.tenants, bills: ov.bills, payments: ov.payments, last_activity: ov.last_activity } : null, support_access: grant ? { active: true, expires_at: grant.expires_at } : { active: false }, support_request: await c.env.CONTROL.prepare("SELECT reason, created_at FROM support_requests WHERE org_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 1").bind(o.id).first(), can: { bill: ['super_admin', 'finance'].includes(a.role), workspace: ['super_admin', 'support'].includes(a.role) } })
 })
 
 admin.get('/orgs/:id/logs', need(...ALL), async (c) => {
@@ -582,8 +598,12 @@ admin.post('/orgs/:id/request-access', need('super_admin', 'support'), async (c)
   if (!b.success) return fail(c, 400, 'Say what you need to help with (a few words)')
   const o = await loadOrg(c); if (!o) return fail(c, 404, 'Not found')
   const a: Admin = c.get('admin')
+  await c.env.CONTROL.batch([
+    c.env.CONTROL.prepare("UPDATE support_requests SET status = 'replaced', decided_at = ? WHERE org_id = ? AND status = 'pending'").bind(now(), o.id),
+    c.env.CONTROL.prepare('INSERT INTO support_requests (id, org_id, admin_user_id, reason) VALUES (?,?,?,?)').bind(randomHex(12), o.id, a.id, b.data.reason),
+  ])
   await audit(c.env, { actor: a.id, role: a.role, org: o.id, action: 'support.access_requested', detail: { reason: b.data.reason } })
-  if (o.owner_email) await queueMessage(c.env, 'email', o.owner_email, 'support.access_requested', `RentRoll support would like to open your workspace to help you: "${b.data.reason}". If you agree, open RentRoll, go to Plans > Support access and choose how long. You can switch it off at any time. We cannot see your tenants or properties without your permission.`)
+  if (o.owner_email) await queueMessage(c.env, 'email', o.owner_email, 'support.access_requested', `RentRoll support would like to open your workspace to help you: "${b.data.reason}". If you agree, open RentRoll: you will see the request at the top of the page. Choose how long to allow it. You can switch it off at any time. We cannot see your tenants or properties without your permission.`)
   return c.json({ ok: true })
 })
 

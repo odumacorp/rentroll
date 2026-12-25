@@ -170,7 +170,14 @@ export { paymentRequestText }
 landlord.get('/support-access', async (c) => {
   const o = await owner(c); if (o.err) return o.err
   const g = await c.env.CONTROL.prepare('SELECT id, expires_at FROM support_grants WHERE org_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY expires_at DESC LIMIT 1').bind(o.s!.org.id, now()).first<any>()
-  return c.json({ active: !!g, expires_at: g?.expires_at ?? null })
+  const req = g ? null : await c.env.CONTROL.prepare("SELECT r.id, r.reason, r.created_at, u.name requested_by FROM support_requests r JOIN users u ON u.id = r.admin_user_id WHERE r.org_id = ? AND r.status = 'pending' AND r.created_at > ? ORDER BY r.created_at DESC LIMIT 1").bind(o.s!.org.id, new Date(Date.now() - 7 * 864e5).toISOString()).first<any>()
+  return c.json({ active: !!g, expires_at: g?.expires_at ?? null, request: req ?? null })
+})
+landlord.post('/support-access/decline', async (c) => {
+  const o = await owner(c); if (o.err) return o.err
+  await c.env.CONTROL.prepare("UPDATE support_requests SET status = 'declined', decided_at = ? WHERE org_id = ? AND status = 'pending'").bind(now(), o.s!.org.id).run()
+  await audit(c.env, { actor: o.s!.user.id, role: 'owner', org: o.s!.org.id, action: 'support.request_declined' })
+  return c.json({ ok: true })
 })
 landlord.post('/support-access', async (c) => {
   const o = await owner(c); if (o.err) return o.err
@@ -178,6 +185,7 @@ landlord.post('/support-access', async (c) => {
   if (!b.success) return fail(c, 400, 'Choose between 1 and 72 hours')
   const expires = new Date(Date.now() + b.data.hours * 3600_000).toISOString()
   await c.env.CONTROL.prepare('INSERT INTO support_grants (id, org_id, granted_by, expires_at) VALUES (?,?,?,?)').bind(crypto.randomUUID().replace(/-/g, '').slice(0, 24), o.s!.org.id, o.s!.user.id, expires).run()
+  await c.env.CONTROL.prepare("UPDATE support_requests SET status = 'approved', decided_at = ? WHERE org_id = ? AND status = 'pending'").bind(now(), o.s!.org.id).run()
   await audit(c.env, { actor: o.s!.user.id, role: 'owner', org: o.s!.org.id, action: 'support.access_granted', detail: { hours: b.data.hours } })
   return c.json({ active: true, expires_at: expires })
 })

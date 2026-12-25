@@ -180,6 +180,7 @@ function AccountModal({ id, me, onClose }: { id: string; me: AdminMe; onClose: (
             </div>
           )}
           {full && <EditAccount o={o} onDone={() => qc.invalidateQueries()} />}
+          {full && !['pending_verification', 'pending_approval', 'rejected'].includes(o.status) && <p><button className="btn" disabled={act.isPending} onClick={() => act.mutate({ path: 'seed-units', body: {} })}>Build units from sign-up</button> <span className="muted small">Creates the properties and units they asked for. Does nothing if they already have units.</span></p>}
           {full && (
             <>
               <Field label="Reason" hint="Required to suspend, reactivate or extend. It is stored in the audit log."><input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
@@ -412,7 +413,7 @@ interface Overview {
   invoices: { id: string; number: string; plan_id: string; units: number; period: string; amount_due: number; paid_amount: number; status: string; due_date: string; kind: string }[]
   properties: { id: number; name: string; location: string | null; units: number; occupied: number }[]
   totals: { tenants: number; bills: number; payments: number; last_activity: string | null } | null
-  support_access: { active: boolean; expires_at?: string }; can: { bill: boolean; workspace: boolean }
+  support_request?: { reason: string; created_at: string } | null; support_access: { active: boolean; expires_at?: string }; can: { bill: boolean; workspace: boolean }
 }
 function OrgBilling({ id }: { id: string }) {
   const qc = useQueryClient(), toast = useToast()
@@ -475,9 +476,9 @@ function OrgLogs({ id }: { id: string }) {
 
 function OrgSupport({ id, name }: { id: string; name: string }) {
   const qc = useQueryClient(), toast = useToast()
-  const q = useQuery({ queryKey: ['a-org-ov', id], queryFn: () => api<Overview>(`/admin/orgs/${id}/overview`) })
+  const q = useQuery({ queryKey: ['a-org-ov', id], queryFn: () => api<Overview>(`/admin/orgs/${id}/overview`), refetchInterval: (query) => (query.state.data && !query.state.data.support_access.active ? 8000 : false) })
   const [reason, setReason] = useState('')
-  const ask = useMutation({ mutationFn: () => api(`/admin/orgs/${id}/request-access`, { body: { reason } }), onSuccess: () => { setReason(''); toast('Request emailed to the landlord'); qc.invalidateQueries({ queryKey: ['a-org-logs', id] }) } })
+  const ask = useMutation({ mutationFn: () => api(`/admin/orgs/${id}/request-access`, { body: { reason } }), onSuccess: () => { setReason(''); toast('Request sent. They will see it at the top of their app.'); qc.invalidateQueries({ queryKey: ['a-org-logs', id] }); qc.invalidateQueries({ queryKey: ['a-org-ov', id] }) } })
   const open = useMutation({
     mutationFn: () => api<{ token: string }>(`/admin/orgs/${id}/support-session`, { body: {} }),
     onSuccess: (r) => { window.open(`${BASE}#support=${r.token}`, '_blank', 'noopener'); toast('Opened in a new tab') },
@@ -486,7 +487,7 @@ function OrgSupport({ id, name }: { id: string; name: string }) {
   const g = q.data.support_access
   return (
     <>
-      <p className="small">To help {name} design their building, add tenants or fix a problem, you open their workspace as them. They must switch this on first, from their Plans tab. It lasts as long as they choose (up to 3 days), they can switch it off at any time, and every change you make is logged with your name.</p>
+      <p className="small">To help {name} design their building, add tenants or fix a problem, you open their workspace as them. You send a request and they see it at the top of their app. Once they allow it, the button below turns on. It lasts as long as they choose (up to 3 days), they can switch it off at any time, and every change you make is logged with your name.</p>
       {g.active
         ? <p>✅ Access is <b>on</b> until {when(g.expires_at!)}.</p>
         : <p>🔒 Access is <b>off</b>. You cannot see their tenants or properties in detail.</p>}
@@ -495,8 +496,11 @@ function OrgSupport({ id, name }: { id: string; name: string }) {
           <button className="btn primary" disabled={!g.active || open.isPending} onClick={() => open.mutate()}>Open their workspace</button>
           {!g.active && (
             <>
-              <Field label="Ask them for access" hint="They get an email saying why."><input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Help setting up your floors" /></Field>
-              <button className="btn" disabled={reason.trim().length < 5 || ask.isPending} onClick={() => ask.mutate()}>Email the request</button>
+              {q.data.support_request
+                ? <p className="card tight small">⏳ Waiting for the landlord to approve: “{q.data.support_request.reason}” (asked {when(q.data.support_request.created_at)}). This page updates by itself.</p>
+                : null}
+              <Field label={q.data.support_request ? 'Send a new request' : 'Ask them for access'} hint="They see this reason at the top of their app, and by email once email is connected."><input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Help setting up your floors" /></Field>
+              <button className="btn" disabled={reason.trim().length < 5 || ask.isPending} onClick={() => ask.mutate()}>Request access</button>
             </>
           )}
         </>

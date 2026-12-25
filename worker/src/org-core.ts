@@ -90,6 +90,41 @@ async function internal(url: URL, request: Request): Promise<Response> {
       const n = (sql: string) => (db.prepare(sql).get() as any).n
       return Response.json({ buildings, tenants: n('SELECT COUNT(*) n FROM tenants'), bills: n('SELECT COUNT(*) n FROM bills'), payments: n('SELECT COUNT(*) n FROM payments'), last_activity: (db.prepare('SELECT MAX(created_at) t FROM payments').get() as any).t })
     }
+    case '/__internal/seed': {
+      // Builds the landlord's properties and units from what they told us at sign-up. Only fills an empty workspace, so it can never overwrite real data.
+      const props = (Array.isArray(body.properties) ? body.properties : []).slice(0, 20) as { name: string; area?: string; counts: Record<string, number> }[]
+      const n = (sql: string) => (db.prepare(sql).get() as any).n
+      if (n('SELECT COUNT(*) n FROM units') || n('SELECT COUNT(*) n FROM tenants') || n('SELECT COUNT(*) n FROM bills')) return Response.json({ skipped: true })
+      const owner = { name: String(body.owner?.name ?? 'Owner'), email: String(body.owner?.email ?? ''), business: String(body.owner?.business ?? 'My property') }
+      let created = 0
+      tx(() => {
+        let landlord = db.prepare('SELECT id FROM landlords ORDER BY id LIMIT 1').get() as any
+        if (!landlord) landlord = { id: Number(db.prepare("INSERT INTO landlords (name, email, password_hash) VALUES (?,?,'-')").run(owner.name, owner.email).lastInsertRowid) }
+        const letters = 'ABCDEFGHJKLMNPQRTUVWXYZ'
+        let first = db.prepare('SELECT id FROM buildings WHERE landlord_id = ? ORDER BY id LIMIT 1').get(landlord.id) as any
+        let budget = 300
+        props.forEach((p, i) => {
+          const name = String(p.name || owner.business).slice(0, 80), area = p.area ? String(p.area).slice(0, 80) : null
+          let bid: number
+          if (i === 0 && first) { bid = first.id; db.prepare('UPDATE buildings SET name = ?, location = ? WHERE id = ?').run(name, area, bid) }
+          else bid = Number(db.prepare('INSERT INTO buildings (landlord_id, name, location, landlord_display_name, landlord_email) VALUES (?,?,?,?,?)').run(landlord.id, name, area, owner.business, owner.email).lastInsertRowid)
+          const entries = Object.entries(p.counts ?? {}).map(([type, c]) => [String(type).slice(0, 30), Math.max(0, Math.min(300, Math.floor(Number(c) || 0)))] as const).filter(([, c]) => c > 0)
+          const shops = entries.filter(([t]) => t.toLowerCase() === 'shop'), rest = entries.filter(([t]) => t.toLowerCase() !== 'shop')
+          const take = (list: readonly (readonly [string, number])[]) => list.flatMap(([t, c]) => { const k = Math.min(c, budget); budget -= k; return Array.from({ length: k }, () => t) })
+          const shopTypes = take(shops), homes = take(rest)
+          let shopN = 0
+          shopTypes.forEach((type, pos) => { db.prepare('INSERT INTO units (building_id, label, floor, position, type) VALUES (?,?,?,?,?)').run(bid, `S${++shopN}`, 0, pos, type); created++ })
+          const PER_FLOOR = 6, start = shopTypes.length ? 1 : 0
+          for (let f = 0; f * PER_FLOOR < homes.length; f++) {
+            const floor = start + f
+            homes.slice(f * PER_FLOOR, (f + 1) * PER_FLOOR).forEach((type, pos) => {
+              db.prepare('INSERT INTO units (building_id, label, floor, position, type) VALUES (?,?,?,?,?)').run(bid, `${floor === 0 ? 'G' : letters[(floor - 1) % letters.length]}${pos + 1}`, floor, pos, type); created++
+            })
+          }
+        })
+      })
+      return Response.json({ ok: true, created })
+    }
     case '/__internal/restore': {
       // One-time copy of an existing organisation database into an EMPTY one (staging only; the Worker route that reaches this is off unless a temporary token is set).
       const step = String(body.step)

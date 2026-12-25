@@ -11,7 +11,7 @@ import { PropertiesPage } from './components/Properties'
 import { PlansPage } from './components/Plans'
 import { TenantsPage } from './components/Tenants'
 import { UnitPanel } from './components/UnitPanel'
-import { BlockedScreen, StatusBanner, VerifyScreen, type LiveMe } from './components/LiveStatus'
+import { BlockedScreen, StatusBanner, SupportRequestBanner, VerifyScreen, type LiveMe } from './components/LiveStatus'
 import { ApplyScreen } from './components/Apply'
 import { LIVE } from './live'
 
@@ -65,6 +65,7 @@ export default function App() {
   return (
     <div className={'app' + (unitId ? ' with-panel' : '')}>
       {inSupportMode() && <div role="status" style={{ background: '#7c2d12', color: '#fff', padding: '8px 16px', fontSize: 14, textAlign: 'center' }}>Support mode: you are working inside {(me.data as LiveMe).org?.name} with their permission. Every change is logged. <button className="btn sm" style={{ marginLeft: 8 }} onClick={exitSupportMode}>Exit support mode</button></div>}
+      {LIVE && !inSupportMode() && <SupportRequestBanner me={me.data as LiveMe} />}
       {LIVE && <StatusBanner me={me.data as LiveMe} />}
       <header className="topbar">
         <div className="brand"><button className="logo-btn" aria-label="Go to the building view" onClick={() => { setTab('home'); setUnitId(null); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>{(() => { const cur = props.data?.buildings.find((p) => String(p.id) === String(bid ?? props.data?.current)); return cur ? <BuildingIcon name={cur.name} icon={cur.icon} color={cur.icon_color} size={36} /> : <span className="logo">▦</span> })()}</button>

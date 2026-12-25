@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import { BASE, LOGO } from '../route'
 import { signOut } from './Pages'
@@ -69,4 +69,32 @@ export function StatusBanner({ me }: { me: LiveMe }) {
   if (!text) return null
   const warn = o.status === 'read_only' || o.status === 'past_due'
   return <div role="status" style={{ background: warn ? '#fef2f2' : '#eff6ff', color: warn ? '#991b1b' : '#1e3a8a', padding: '8px 16px', fontSize: 14, textAlign: 'center' }}>{text}</div>
+}
+
+/** When RentRoll staff ask to open the workspace, the owner is asked here, right inside the app. Nothing opens without a yes. */
+export function SupportRequestBanner({ me }: { me: LiveMe }) {
+  const qc = useQueryClient(), toast = useToast()
+  const [hours, setHours] = useState('4')
+  const isOwner = me.role === 'owner' && !!me.org && ['trial', 'active', 'awaiting_payment', 'past_due', 'read_only'].includes(me.org.status)
+  const q = useQuery({
+    queryKey: ['support-access'], enabled: isOwner, refetchInterval: 20_000, refetchOnWindowFocus: true,
+    queryFn: () => api<{ active: boolean; expires_at: string | null; request: { id: string; reason: string; requested_by: string } | null }>('/support-access'),
+  })
+  const allow = useMutation({ mutationFn: () => api('/support-access', { body: { hours: Number(hours) } }), onSuccess: () => { qc.invalidateQueries({ queryKey: ['support-access'] }); toast('Support can now help you. You can switch it off any time in Plans.') } })
+  const decline = useMutation({ mutationFn: () => api('/support-access/decline', { body: {} }), onSuccess: () => { qc.invalidateQueries({ queryKey: ['support-access'] }); toast('Declined') } })
+  const r = q.data?.request
+  if (!isOwner || !r) return null
+  return (
+    <div role="alertdialog" aria-label="Support access request" style={{ background: '#fffbeb', borderBottom: '2px solid #f59e0b', color: '#78350f', padding: '12px 16px', fontSize: 15 }}>
+      <div style={{ maxWidth: 900, margin: '0 auto' }}>
+        <b>RentRoll support ({r.requested_by}) asks to open your workspace.</b> Reason: “{r.reason}”. They could then see your properties and tenants and make changes with your name logged. You choose how long, and you can switch it off at any time.
+        <div className="row" style={{ marginTop: 8, flexWrap: 'wrap', gap: 8 }}>
+          <select value={hours} onChange={(e) => setHours(e.target.value)} aria-label="How long">{[['1', '1 hour'], ['4', '4 hours'], ['24', '24 hours'], ['72', '3 days']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+          <button className="btn primary" disabled={allow.isPending} onClick={() => allow.mutate()}>Allow access</button>
+          <button className="btn" disabled={decline.isPending} onClick={() => decline.mutate()}>Decline</button>
+        </div>
+        <ErrorBox error={allow.error ?? decline.error} />
+      </div>
+    </div>
+  )
 }

@@ -125,6 +125,8 @@ describe('approvals', () => {
     const r = await call('POST', `/admin/applications/${l.appId}/approve`, { mode: 'trial' }, S); assert.equal(r.status, 200, JSON.stringify(r.body))
     const me = (await call('GET', '/auth/me', undefined, l.token)).body.org
     assert.equal(me.status, 'trial'); assert.ok(me.trial_ends_at > new Date().toISOString())
+    const bld = (await call('GET', '/building', undefined, l.token)).body // 4 single rooms + 6 bedsitters + 2 one-bedrooms from the application
+    assert.equal(bld.units.length, 12); assert.equal(bld.units.filter((u: any) => u.type === 'Bedsitter').length, 6); assert.equal(bld.building.name, 'Main block')
     assert.notEqual((await call('POST', '/notify/bills', { bill_ids: [1], channel: 'sms', kind: 'bill' }, l.token)).status, 403)
     const msg = await env.CONTROL.prepare("SELECT body FROM outbox WHERE template = 'application.approved' AND recipient = ?").bind(l.email).first<any>()
     assert.match(msg.body, /approved/)
@@ -332,7 +334,7 @@ describe('support tools', () => {
     await call('POST', `/admin/applications/${l.appId}/approve`, { mode: 'trial' }, S)
     await call('POST', '/units', { kind: 'apartment', count: 3, floor: 0 }, l.token)
     const o = await call('GET', `/admin/orgs/${id}/overview`, undefined, SUP); assert.equal(o.status, 200, JSON.stringify(o.body))
-    assert.equal(o.body.properties[0].units, 3); assert.equal(o.body.support_access.active, false)
+    assert.equal(o.body.properties[0].units, 15); assert.equal(o.body.support_access.active, false)
     assert.ok(!JSON.stringify(o.body).includes('phone') || !/07\d{8}/.test(JSON.stringify(o.body.properties)))
     assert.equal(o.body.can.bill, false); assert.equal((await call('GET', `/admin/orgs/${id}/overview`, undefined, FIN)).body.can.bill, true)
   })
@@ -340,7 +342,7 @@ describe('support tools', () => {
     const r = await call('GET', '/admin/properties', undefined, SUP); assert.equal(r.status, 200, JSON.stringify(r.body))
     const mine = r.body.items.find((x: any) => x.org_id === id && x.source === 'workspace')
     assert.ok(mine, 'the approved landlord\'s property is listed')
-    assert.equal(mine.units, 3); assert.equal(mine.owner_email, l.email); assert.ok(mine.owner_name && mine.org_status && Array.isArray(mine.types))
+    assert.equal(mine.units, 15); assert.equal(mine.owner_email, l.email); assert.ok(mine.owner_name && mine.org_status && Array.isArray(mine.types))
     assert.ok(r.body.items.some((x: any) => x.source === 'application'), 'properties from pending applications are listed and marked as applied for')
     assert.ok(!/"(tenant|tenants|payments|bills)"/.test(JSON.stringify(r.body.items[0])), 'counts only')
     assert.equal(mine.billing.state, 'trial'); assert.ok(mine.billing.next_payment_date, 'a trial shows when it ends')
@@ -376,8 +378,12 @@ describe('support tools', () => {
     assert.equal((await call('POST', `/admin/orgs/${id}/support-session`, {}, SUP)).status, 403)
     assert.equal((await call('POST', `/admin/orgs/${id}/request-access`, { reason: 'Help setting up floors' }, SUP)).status, 200)
     assert.ok(await env.CONTROL.prepare("SELECT 1 x FROM outbox WHERE template = 'support.access_requested' AND recipient = ?").bind(l.email).first())
+    const pend = (await call('GET', '/support-access', undefined, l.token)).body // the landlord sees the request inside the app
+    assert.equal(pend.active, false); assert.equal(pend.request.reason, 'Help setting up floors'); assert.ok(pend.request.requested_by)
+    assert.equal((await call('GET', `/admin/orgs/${id}/overview`, undefined, SUP)).body.support_request.reason, 'Help setting up floors')
     assert.equal((await call('POST', '/support-access', { hours: 2 }, l.token)).status, 200)
     assert.equal((await call('GET', '/support-access', undefined, l.token)).body.active, true)
+    assert.equal((await call('GET', '/support-access', undefined, l.token)).body.request, null) // answered
     assert.equal((await call('POST', `/admin/orgs/${id}/support-session`, {}, FIN)).status, 403) // finance has no workspace access
     const ss = await call('POST', `/admin/orgs/${id}/support-session`, {}, SUP); assert.equal(ss.status, 200)
     const T = ss.body.token
@@ -434,6 +440,8 @@ describe('automatic sign-up (temporary, staging)', () => {
     const me = (await call('GET', '/auth/me', undefined, token)).body
     assert.equal(me.org.status, 'trial')
     assert.equal((await call('GET', '/buildings', undefined, token)).status, 200) // the app works straight away
+    const bld = (await call('GET', '/building', undefined, token)).body
+    assert.equal(bld.units.length, 5, 'the 5 units chosen at sign-up appear in the model'); assert.equal(bld.building.name, 'Auto Court')
     // the admin is told (a queued or failed message is recorded) and sees it as new
     assert.ok(await env.CONTROL.prepare("SELECT 1 FROM outbox WHERE template = 'signup.new'").first())
     const ov = (await call('GET', '/admin/overview', undefined, S)).body
@@ -441,6 +449,8 @@ describe('automatic sign-up (temporary, staging)', () => {
     const orgId = await orgIdOf('auto1@example.test')
     const row = (await call('GET', `/admin/orgs/${orgId}`, undefined, S)).body.org
     assert.equal(row.auto_approved, 1); assert.equal(row.admin_reviewed_at, null)
+    assert.equal((await call('POST', `/admin/orgs/${orgId}/seed-units`, {}, S)).status, 409) // already has its units: nothing is overwritten
+    assert.equal((await call('POST', `/admin/orgs/${orgId}/seed-units`, {}, SUP)).status, 403)
     // edit needs a reason, a known plan, and a real change; support cannot edit
     assert.equal((await call('POST', `/admin/orgs/${orgId}/modify`, { name: 'Auto Court Ltd' }, S)).status, 400)
     assert.equal((await call('POST', `/admin/orgs/${orgId}/modify`, { plan_id: 'nope', reason: 'testing it' }, S)).status, 400)
@@ -463,5 +473,18 @@ describe('automatic sign-up (temporary, staging)', () => {
       assert.equal(r.status, 200, JSON.stringify(r.body)); assert.deepEqual(r.body.needs, ['email'])
       assert.equal((await call('GET', '/auth/me', undefined, r.body.token)).body.org.status, 'pending_verification')
     } finally { globalThis.fetch = f; (env as any).ENVIRONMENT = 'development'; delete (env as any).AUTO_APPROVE; delete (env as any).SKIP_EMAIL_VERIFICATION; delete (env as any).TURNSTILE_SECRET }
+  })
+})
+
+describe('support request can be declined', () => {
+  test('the landlord can decline and the request goes away', async () => {
+    const l = await applicant('77'); const id = await orgIdOf(l.email)
+    await call('POST', `/admin/applications/${l.appId}/approve`, { mode: 'trial' }, S)
+    await call('POST', `/admin/orgs/${id}/request-access`, { reason: 'Look at your bills' }, SUP)
+    assert.equal((await call('GET', '/support-access', undefined, l.token)).body.request.reason, 'Look at your bills')
+    assert.equal((await call('POST', '/support-access/decline', {}, l.token)).status, 200)
+    const after = (await call('GET', '/support-access', undefined, l.token)).body
+    assert.equal(after.request, null); assert.equal(after.active, false)
+    assert.equal((await call('POST', `/admin/orgs/${id}/support-session`, {}, SUP)).status, 403) // still no access
   })
 })
