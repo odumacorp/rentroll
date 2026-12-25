@@ -713,3 +713,16 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .badge .pips { display: inline-grid; grid-template-columns: repeat(2, 7px); gap: 2px; }
 .badge .pips i { width: 7px; height: 7px; border-radius: 2px; }
 .badge .pips i:nth-child(1) { background: #22c55e; } .badge .pips i:nth-child(2) { background: #facc15; } .badge .pips i:nth-child(3) { background: #ef4444; } .badge .pips i:nth-child(4) { background: #64748b; }
+
+/* Small screens: never let the hero grow wider than the phone (nowrap rows must scroll inside, not stretch the page) */
+@media (max-width: 860px) {
+  .l-hero { grid-template-columns: minmax(0, 1fr); }
+  .l-hero > * { min-width: 0; max-width: 100%; }
+}
+@media (max-width: 700px) {
+  .landing, .landing > * { max-width: 100vw; }
+  .l-hero h1, .l-hero p, .hero-apps, .trust, .legend { max-width: 100%; min-width: 0; }
+  .hero-apps { flex-wrap: wrap; gap: 8px 16px; }
+  .l-hero .btn, .l-hero .hero-cta a, .l-hero .hero-cta button { width: 100%; box-sizing: border-box; }
+  .hero-art { max-width: 100%; overflow: hidden; }
+}
