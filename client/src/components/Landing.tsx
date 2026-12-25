@@ -153,7 +153,7 @@ export function Landing({ onDone }: { onDone: () => void }) {
               <label className="field"><span>County</span><input value={f.county} onChange={set('county')} placeholder="e.g. Nakuru" /></label>
             </div>
             <label className="field"><span>About how many units?</span><input value={f.units} onChange={set('units')} inputMode="numeric" placeholder="e.g. 24" /></label>
-            <label className="row small"><input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} required /> I accept the terms and privacy policy (draft, pending legal review)</label>
+            <label className="check terms"><input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} required /><span>I accept the terms and privacy policy <small>(draft, pending legal review)</small></span></label>
             <Turnstile onToken={setHumanToken} />
           </>
         )}
