@@ -198,8 +198,8 @@ export function Landing({ onDone }: { onDone: () => void }) {
 
       <section className="l-hero">
         <div className="l-copy">
-          <span className="badge"><i className="badge-dot" />Built for landlords in Kenya</span>
-          <h1>Know who has paid, <span>at a glance.</span></h1>
+          <span className="badge"><span className="pips" aria-hidden><i /><i /><i /><i /></span>Built for landlords in Kenya</span>
+          <h1><span className="h-line">Know who has <em>paid</em>,</span><span className="glance">at a glance.</span></h1>
           <p>RentRoll turns your building into a live 3D map. Bill tenants, send reminders and track every shilling, from one screen, for as many properties as you own.</p>
           <div className="cta">
             <button className="btn primary lg" onClick={() => open('signup')}>Create free account</button>
