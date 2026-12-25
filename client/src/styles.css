@@ -753,3 +753,11 @@ body, #root, .app { max-width: 100%; overflow-x: clip; }
   .card .toolbar .btn { padding-inline: 12px; }
   .card .toolbar .seg { flex-wrap: nowrap; overflow: visible; }
 }
+
+/* phones: form rows that were squeezed into 2–3 columns stack, so labels, inputs and dropdown text stay readable and aligned */
+@media (max-width: 560px) {
+  .grid3, .grid2:has(select) { grid-template-columns: 1fr; }
+  .grid2, .grid3 { align-items: start; }
+  .field textarea, textarea { min-height: 112px; }
+  .field select { text-overflow: ellipsis; }
+}
