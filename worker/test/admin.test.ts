@@ -396,6 +396,8 @@ describe('support tools', () => {
     assert.ok(log.some((a: any) => a.action === 'support.session_opened')); assert.ok(log.some((a: any) => a.action === 'support.change' && JSON.parse(a.detail).path === '/units'))
     assert.equal((await call('DELETE', '/support-access', undefined, l.token)).status, 200)
     assert.equal((await call('GET', '/building', undefined, T)).status, 401) // the session dies with the grant
+    assert.ok(await env.CONTROL.prepare('SELECT 1 FROM sessions WHERE support_admin_id IS NOT NULL AND revoked_at IS NOT NULL').first(), 'the support session is ended, not just blocked')
+    assert.equal((await call('GET', '/support-access', undefined, l.token)).body.active, false)
   })
 })
 

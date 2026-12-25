@@ -192,6 +192,7 @@ landlord.post('/support-access', async (c) => {
 landlord.delete('/support-access', async (c) => {
   const o = await owner(c); if (o.err) return o.err
   await c.env.CONTROL.prepare('UPDATE support_grants SET revoked_at = ? WHERE org_id = ? AND revoked_at IS NULL').bind(now(), o.s!.org.id).run()
+  await c.env.CONTROL.prepare('UPDATE sessions SET revoked_at = ? WHERE support_admin_id IS NOT NULL AND revoked_at IS NULL AND user_id IN (SELECT user_id FROM memberships WHERE org_id = ?)').bind(now(), o.s!.org.id).run() // open support sessions end now
   await audit(c.env, { actor: o.s!.user.id, role: 'owner', org: o.s!.org.id, action: 'support.access_revoked' })
   return c.json({ active: false })
 })

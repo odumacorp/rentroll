@@ -82,7 +82,15 @@ export function SupportRequestBanner({ me }: { me: LiveMe }) {
   })
   const allow = useMutation({ mutationFn: () => api('/support-access', { body: { hours: Number(hours) } }), onSuccess: () => { qc.invalidateQueries({ queryKey: ['support-access'] }); toast('Support can now help you. You can switch it off any time in Plans.') } })
   const decline = useMutation({ mutationFn: () => api('/support-access/decline', { body: {} }), onSuccess: () => { qc.invalidateQueries({ queryKey: ['support-access'] }); toast('Declined') } })
+  const revoke = useMutation({ mutationFn: () => api('/support-access', { method: 'DELETE' }), onSuccess: () => { qc.invalidateQueries({ queryKey: ['support-access'] }); toast('Support access cancelled') } })
   const r = q.data?.request
+  if (isOwner && q.data?.active) return (
+    <div className="support-ask on" role="status">
+      <div className="sa-text"><b>Support has access to your workspace</b><span>Until {new Date(q.data.expires_at!).toLocaleString('en-KE', { timeZone: 'Africa/Nairobi', dateStyle: 'medium', timeStyle: 'short' })}. Everything they change is logged.</span></div>
+      <div className="sa-actions"><button className="btn danger sm" disabled={revoke.isPending} onClick={() => revoke.mutate()}>Cancel access</button></div>
+      <ErrorBox error={revoke.error} />
+    </div>
+  )
   if (!isOwner || !r) return null
   return (
     <div className="support-ask" role="alertdialog" aria-label="Support access request">
