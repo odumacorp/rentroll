@@ -880,3 +880,32 @@ body, #root, .app { max-width: 100%; overflow-x: clip; }
   .l-hero .hero-apps, .l-hero .trust, .l-hero .legend { display: none; }
   .l-hero .cta { margin-bottom: 4px; }
 }
+
+/* ===== building screen ===== */
+.actions-inline { display: contents; } .manage { display: none; position: relative; }
+.manage-menu button.danger { color: #b91c1c; }
+@media (max-width: 700px) {
+  /* the four figures become one calm panel, two by two */
+  .kpis { display: grid !important; grid-template-columns: 1fr 1fr; gap: 1px; overflow: visible !important; margin: 0 0 10px !important; padding: 0 !important; background: var(--line); border: 1px solid var(--line); border-radius: 16px; }
+  .kpis .kpi { flex: none; min-width: 0; background: #fff; border: 0; border-radius: 0; box-shadow: none; padding: 12px 14px; }
+  .kpis .kpi:nth-child(1) { border-top-left-radius: 15px; } .kpis .kpi:nth-child(2) { border-top-right-radius: 15px; }
+  .kpis .kpi:nth-last-child(2) { border-bottom-left-radius: 15px; } .kpis .kpi:last-child { border-bottom-right-radius: 15px; }
+  .kpis .kpi small { display: block; font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; white-space: nowrap; }
+  .kpis .kpi b { display: block; font-size: 19px; line-height: 1.2; white-space: nowrap; }
+  .kpis .kpi span { display: block; margin-top: 2px; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* property card: name lives in the top bar already, so one row: manage menu + view switch */
+  .building-card .card-title { display: block; }
+  .building-card .card-title h3 { display: none; }
+  .building-card .legend { margin: 0 0 10px; gap: 4px 12px; font-size: 12px; }
+  .card-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; flex-wrap: nowrap; }
+  .actions-inline { display: none; } .manage { display: block; }
+  .manage .m-chev { display: inline-block; width: 6px; height: 6px; margin: 0 0 2px 6px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); transition: transform .2s; }
+  .manage .btn[aria-expanded="true"] .m-chev { transform: rotate(-135deg) translate(-1px, -1px); }
+  .manage-back { position: fixed; inset: 0; z-index: 40; background: transparent; border: 0; padding: 0; }
+  .manage-menu { position: absolute; z-index: 41; top: calc(100% + 6px); left: 0; min-width: 200px; background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 14px 34px rgba(15,23,42,.18); padding: 6px; animation: menuin .18s ease-out; transform-origin: top left; }
+  .manage-menu button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 11px 12px; border-radius: 10px; font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); cursor: pointer; }
+  .manage-menu button:active, .manage-menu button:hover { background: #f1f5f9; }
+  .card-actions .seg { flex: none; }
+}
+@keyframes menuin { from { opacity: 0; transform: translateY(-4px) scale(.97); } }

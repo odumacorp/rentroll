@@ -21,7 +21,7 @@ export function Kpis({ d, cur }: { d: Dashboard; cur: string }) {
     <div className="kpis">
       <div className="kpi"><small>Occupancy</small><b>{rate}%</b><span>{d.occupancy.occupied} of {d.occupancy.total} units · {d.occupancy.vacant} vacant</span></div>
       <div className="kpi"><small>Expected rent</small><b>{money(d.expected_rent, cur)}</b><span>{periodLabel(d.period)}</span></div>
-      <div className="kpi"><small>Collected this month</small><b className="pos">{money(d.collected, cur)}</b><span>{pct}% of {money(d.billed, cur)} billed</span></div>
+      <div className="kpi"><small>Collected</small><b className="pos">{money(d.collected, cur)}</b><span>{pct}% of {money(d.billed, cur)} billed this month</span></div>
       <div className="kpi"><small>Outstanding</small><b className={d.outstanding ? 'neg' : ''}>{money(d.outstanding, cur)}</b><span>{d.arrears_units} unit{d.arrears_units === 1 ? '' : 's'} in arrears</span></div>
     </div>
   )
@@ -105,6 +105,7 @@ export function Home({ selectedId, onSelect }: { selectedId: number | null; onSe
   const [designing, setDesigning] = useState(false)
   const [reporting, setReporting] = useState(false)
   const [numbering, setNumbering] = useState(false)
+  const [manage, setManage] = useState(false)
   useEffect(() => { localStorage.setItem(VIEW_KEY, view) }, [view])
   const use3d = view === '3d' && gl && !failed
   const cur = b.data?.building.currency ?? 'KES'
@@ -145,10 +146,24 @@ export function Home({ selectedId, onSelect }: { selectedId: number | null; onSe
           <div className="card-title">
             <div><h3>{b.data.building.name}</h3><Legend units={b.data.units} /></div>
             <div className="row card-actions">
-            <button className="btn sm" onClick={() => setReporting(true)}>Download report</button>
-            <button className="btn sm" onClick={() => setNumbering(true)}>Numbering</button>
-            <button className="btn sm" onClick={() => setDesigning(true)}>Design plot</button>
-            {!marked && <button className="btn sm" onClick={() => { onSelect(null); del.reset(); setMarked(new Set()) }}>Delete units</button>}
+            <div className="actions-inline">
+              <button className="btn sm" onClick={() => setReporting(true)}>Download report</button>
+              <button className="btn sm" onClick={() => setNumbering(true)}>Numbering</button>
+              <button className="btn sm" onClick={() => setDesigning(true)}>Design plot</button>
+              {!marked && <button className="btn sm" onClick={() => { onSelect(null); del.reset(); setMarked(new Set()) }}>Delete units</button>}
+            </div>
+            <div className="manage">
+              <button className="btn sm" aria-haspopup="menu" aria-expanded={manage} onClick={() => setManage((m) => !m)}>Manage <i className="m-chev" aria-hidden /></button>
+              {manage && <button type="button" className="manage-back" aria-label="Close menu" onClick={() => setManage(false)} />}
+              {manage && (
+                <div className="manage-menu" role="menu">
+                  <button role="menuitem" onClick={() => { setManage(false); setReporting(true) }}>Download report</button>
+                  <button role="menuitem" onClick={() => { setManage(false); setNumbering(true) }}>Numbering</button>
+                  <button role="menuitem" onClick={() => { setManage(false); setDesigning(true) }}>Design plot</button>
+                  {!marked && <button role="menuitem" className="danger" onClick={() => { setManage(false); onSelect(null); del.reset(); setMarked(new Set()) }}>Delete units…</button>}
+                </div>
+              )}
+            </div>
             <div className="seg small" role="group" aria-label="View mode">
               <button className={use3d ? 'on' : ''} disabled={!gl} onClick={() => setView('3d')} title={!gl ? '3D not supported on this device' : ''}>3D</button>
               <button className={!use3d ? 'on' : ''} onClick={() => setView('2d')}>Floor plan</button>
