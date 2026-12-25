@@ -761,3 +761,34 @@ body, #root, .app { max-width: 100%; overflow-x: clip; }
   .field textarea, textarea { min-height: 112px; }
   .field select { text-overflow: ellipsis; }
 }
+
+/* ===== plan cards: headline first, details on tap ===== */
+.price-head { all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; width: 100%; cursor: default; }
+.price-head .ph-main { display: flex; flex-direction: column; gap: 2px; }
+.price-head .ph-tip { display: none; font-size: 13px; color: #94a3b8; }
+.price-head .ph-chev { display: none; }
+.price-more { display: block; flex: 1; } .price-more-in { display: flex; flex-direction: column; gap: 12px; height: 100%; } .price-more-in .btn { margin-top: auto; }
+@media (max-width: 700px) {
+  /* phones: a tidy stack. Each card shows name, price and a one-line hint; tap to open the rest */
+  .price-grid { display: flex; flex-direction: column; overflow: visible; gap: 10px; margin-inline: 0; padding: 14px 0 0; scroll-snap-type: none; }
+  .price-grid > * { flex: none; }
+  .price-card { padding: 0; gap: 0; border-radius: 16px; transition: border-color .25s, box-shadow .25s, background .25s, transform .2s; }
+  .price-card:active { transform: scale(.992); }
+  .price-card .price-badge { top: -10px; left: 14px; font-size: 11px; padding: 3px 10px; z-index: 1; }
+  .price-head { cursor: pointer; flex-direction: row; align-items: center; gap: 10px; padding: 16px 14px 16px 16px; -webkit-tap-highlight-color: transparent; }
+  .price-head:focus-visible { outline: 2px solid #14b8a6; outline-offset: -2px; border-radius: 16px; }
+  .price-head .ph-main { flex: 1; min-width: 0; } .price-head .ph-tip { display: block; }
+  .price-card h3 { font-size: 16px; }
+  .price-amt { align-items: flex-end; text-align: right; } .price-amt span { font-size: 21px; } .price-amt small { font-size: 11.5px; }
+  .price-head .ph-chev { display: block; width: 9px; height: 9px; flex: none; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg) translate(-2px, -2px); transition: transform .3s cubic-bezier(.2,.8,.2,1); opacity: .6; margin-left: 4px; }
+  .price-card.open .ph-chev { transform: rotate(-135deg) translate(-2px, -2px); }
+  .price-card.open { box-shadow: 0 10px 28px rgba(20,184,166,.14); }
+  /* the details slide open (grid row 0fr → 1fr animates height without measuring it) */
+  .price-more { display: grid; grid-template-rows: 0fr; flex: none; transition: grid-template-rows .35s cubic-bezier(.2,.8,.2,1); }
+  .price-more-in { overflow: hidden; min-height: 0; padding: 0 16px; opacity: 0; transform: translateY(-6px); transition: opacity .25s ease, transform .35s cubic-bezier(.2,.8,.2,1), padding .35s; }
+  .price-card.open .price-more { grid-template-rows: 1fr; }
+  .price-card.open .price-more-in { opacity: 1; transform: none; padding: 0 16px 16px; border-top: 0; }
+  .price-card ul { font-size: 14px; margin: 0; padding-top: 2px; }
+  @media (prefers-reduced-motion: reduce) { .price-more, .price-more-in, .ph-chev, .price-card { transition: none; } }
+}
+@media (min-width: 701px) { .price-head { pointer-events: none; } }

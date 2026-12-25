@@ -48,6 +48,7 @@ export function PricingTable({ units, current, compact, onChoose }: { units?: nu
   const q = usePlans()
   const [yearly, setYearly] = useState(false)
   const [calc, setCalc] = useState(units ?? 12)
+  const [openId, setOpenId] = useState<string | null | undefined>(undefined) // undefined: follow the best / current plan until the visitor taps one
   if (q.isLoading) return <p className="muted">Loading prices…</p>
   if (q.error || !q.data) return <p className="muted">Prices could not be loaded. Try again shortly.</p>
   const { plans, prices_include_vat } = q.data
@@ -64,15 +65,27 @@ export function PricingTable({ units, current, compact, onChoose }: { units?: nu
           const { big, unit } = priceParts(p, yearly)
           const isBest = best?.p.id === p.id && !compact
           const cantYearly = yearly && p.kind === 'per_unit'
+          const open = (openId === undefined ? (isBest || current === p.id) : openId === p.id)
+          const tip = p.kind === 'custom' ? 'Priced for your size' : p.unit_limit ? `Up to ${p.unit_limit} units` : 'No unit limit'
           return (
-            <div key={p.id} className={`price-card${current === p.id ? ' current' : ''}${isBest ? ' best' : ''}`}>
+            <div key={p.id} className={`price-card${current === p.id ? ' current' : ''}${isBest ? ' best' : ''}${open ? ' open' : ''}`}>
               {isBest && <span className="price-badge">Best value for {calc} units</span>}
               {current === p.id && <span className="price-badge you">Your plan</span>}
-              <h3>{p.name}</h3>
-              <div className="price-amt"><span>{big}</span><small>{unit}</small></div>
-              <ul>{details(p).map((d) => <li key={d}>{d}</li>)}</ul>
-              {onChoose && <button type="button" className={`btn ${isBest ? 'primary' : ''} block`} onClick={() => onChoose(p.id)}>{p.kind === 'custom' ? 'Talk to us' : p.kind === 'free' ? 'Start free' : 'Choose ' + p.name}</button>}
-              {cantYearly && <p className="muted small">Billed monthly only.</p>}
+              <button type="button" className="price-head" aria-expanded={open} aria-controls={`plan-${p.id}`} onClick={() => setOpenId(open ? null : p.id)}>
+                <span className="ph-main">
+                  <h3>{p.name}</h3>
+                  <span className="ph-tip">{tip}</span>
+                </span>
+                <span className="price-amt"><span>{big}</span><small>{unit}</small></span>
+                <i className="ph-chev" aria-hidden />
+              </button>
+              <div className="price-more" id={`plan-${p.id}`}>
+                <div className="price-more-in">
+                  <ul>{details(p).map((d) => <li key={d}>{d}</li>)}</ul>
+                  {cantYearly && <p className="muted small">Billed monthly only.</p>}
+                  {onChoose && <button type="button" className={`btn ${isBest ? 'primary' : ''} block`} onClick={() => onChoose(p.id)}>{p.kind === 'custom' ? 'Talk to us' : p.kind === 'free' ? 'Start free' : 'Choose ' + p.name}</button>}
+                </div>
+              </div>
             </div>
           )
         })}
