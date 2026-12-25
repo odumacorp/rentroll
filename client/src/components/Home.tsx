@@ -21,7 +21,7 @@ export function Kpis({ d, cur }: { d: Dashboard; cur: string }) {
     <div className="kpis">
       <div className="kpi"><small>Occupancy</small><b>{rate}%</b><span>{d.occupancy.occupied} of {d.occupancy.total} units · {d.occupancy.vacant} vacant</span></div>
       <div className="kpi"><small>Expected rent</small><b>{money(d.expected_rent, cur)}</b><span>{periodLabel(d.period)}</span></div>
-      <div className="kpi"><small>Collected</small><b className="pos">{money(d.collected, cur)}</b><span>{pct}% of {money(d.billed, cur)} billed this month</span></div>
+      <div className="kpi"><small>Collected</small><b className="pos">{money(d.collected, cur)}</b><span>{pct}% of {money(d.billed, cur)} billed</span></div>
       <div className="kpi"><small>Outstanding</small><b className={d.outstanding ? 'neg' : ''}>{money(d.outstanding, cur)}</b><span>{d.arrears_units} unit{d.arrears_units === 1 ? '' : 's'} in arrears</span></div>
     </div>
   )
