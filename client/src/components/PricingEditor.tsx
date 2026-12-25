@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
 import type { BuildingResponse } from '../types'
 import { floorName, money, parseNum } from '../util'
-import { UnitTypeSelect, useUnitTypes } from './UnitTypeSelect'
+import { BASE_TYPES, UnitTypeSelect } from './UnitTypeSelect'
 import { ErrorBox, useToast } from './ui'
 
 const bad = (s: string) => s.trim() !== '' && (parseNum(s) === null || parseNum(s)! < 0)
@@ -13,8 +13,13 @@ const price = (s: string) => (s.trim() === '' ? null : parseNum(s))
 export function PricingEditor({ data }: { data: BuildingResponse }) {
   const qc = useQueryClient(), toast = useToast()
   const cur = data.building.currency
-  const types = useUnitTypes()
-  const inUse = types.filter((t) => data.units.some((u) => u.type.toLowerCase() === t.toLowerCase()) || data.type_prices.some((p) => p.type.toLowerCase() === t.toLowerCase()))
+  // every type this property actually has (read straight from its units, never from a cache), plus any the owner adds here
+  const [extra, setExtra] = useState<string[]>([]), [adding, setAdding] = useState(false), [newType, setNewType] = useState('1BR')
+  const seen = [...data.units.map((u) => u.type), ...data.type_prices.map((p) => p.type), ...extra].map((t) => t.trim()).filter(Boolean)
+  const uniq = seen.filter((t, i) => seen.findIndex((x) => x.toLowerCase() === t.toLowerCase()) === i)
+  const order = (t: string) => { const i = BASE_TYPES.findIndex((b) => b.toLowerCase() === t.toLowerCase()); return i < 0 ? 99 : i }
+  const inUse = [...uniq].sort((a, b) => order(a) - order(b) || a.localeCompare(b))
+  const countOf = (t: string) => data.units.filter((u) => u.type.toLowerCase() === t.toLowerCase()).length
   // only what the owner has touched is held here; everything else follows the server
   const [std, setStd] = useState<Record<string, string>>({})
   const [edits, setEdits] = useState<Record<number, { label?: string; type?: string; price?: string }>>({})
@@ -39,11 +44,15 @@ export function PricingEditor({ data }: { data: BuildingResponse }) {
   return (
     <div>
       <h4>Standard monthly price by type</h4>
+      <p className="muted small">Set the rent for each kind of unit once. Every unit of that type is charged this amount unless you give it its own price below.</p>
       <div className="price-types">
         {inUse.map((t) => (
-          <label key={t}><span>{t}</span><input inputMode="decimal" placeholder={`${cur} —`} aria-invalid={bad(stdText(t))} value={stdText(t)} onChange={(e) => setStd({ ...std, [t]: e.target.value })} /></label>
+          <label key={t}><span>{t} <small className="muted">· {countOf(t)} {countOf(t) === 1 ? 'unit' : 'units'}</small></span><input inputMode="decimal" placeholder={`${cur} —`} aria-invalid={bad(stdText(t))} value={stdText(t)} onChange={(e) => setStd({ ...std, [t]: e.target.value })} /></label>
         ))}
       </div>
+      {adding
+        ? <div className="row" style={{ marginBottom: 8 }}><UnitTypeSelect label="Type to price" value={newType} onChange={setNewType} /><button type="button" className="btn" disabled={!newType.trim()} onClick={() => { setExtra([...extra, newType.trim()]); setAdding(false) }}>Add</button><button type="button" className="btn ghost" onClick={() => setAdding(false)}>Cancel</button></div>
+        : <button type="button" className="btn ghost" onClick={() => setAdding(true)}>+ Price another type</button>}
       <h4>Units</h4>
       <p className="muted small">Rename a unit by typing over its name. Leave “Own price” empty to use the standard price for its type.</p>
       <div className="table-card price-units">
