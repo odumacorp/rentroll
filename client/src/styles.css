@@ -734,3 +734,14 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
   .main { padding-bottom: 96px; }
   .canvas-wrap { height: min(56vh, 520px); }
 }
+
+/* the page must never scroll sideways (a stray wide element made phones zoom out and shift the screen) */
+html { overflow-x: hidden; max-width: 100%; }
+body, #root, .app { max-width: 100%; overflow-x: clip; }
+@media (max-width: 700px) {
+  .modal, .sheet, .panel { max-width: 100vw; box-sizing: border-box; }
+  .modal-foot { flex-wrap: wrap; }
+  .modal-foot .btn { flex: 1 1 140px; min-width: 0; }
+  .modal-foot .foot-note { flex: 1 0 100%; margin: 0; }
+  .toasts { max-width: 100vw; }
+}
