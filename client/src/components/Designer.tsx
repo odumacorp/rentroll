@@ -10,6 +10,7 @@ import { ErrorBox, Field, Modal, useToast } from './ui'
 import { PlanEditor } from './PlanEditor'
 import { UnitTypeSelect } from './UnitTypeSelect'
 import { AddAtSpotModal } from './UnitForms'
+import { DESIGN_STEPS, Tutorial } from './Tutorial'
 
 const PALETTES: [Palette, string, string][] = [['brick', 'Brick & white', '#a9482f'], ['white', 'All white', '#f2f0eb'], ['sand', 'Sandstone', '#d8c19c'], ['slate', 'Slate grey', '#59636f']]
 
@@ -276,6 +277,7 @@ export function Designer({ initial, onClose }: { initial: Design; onClose: () =>
   const set = (p: Partial<Design>) => setDraft({ ...draft, ...p })
   const [picked, setPicked] = useState<Side[]>([])
   const [marked, setMarked] = useState<ReadonlySet<number>>(new Set()) // units picked for deletion
+  const [tour, setTour] = useState(false)
   const [spot, setSpot] = useState<{ id: number; floor: number } | null>(null) // blank spot being built into
   const tapUnit = (id: number) => {
     if (id < 0) return setSpot(q.data?.blanks.find((x) => x.id === -id) ?? null)
@@ -309,16 +311,17 @@ export function Designer({ initial, onClose }: { initial: Design; onClose: () =>
       <>
         <span className="muted small foot-note">Changes are previewed live. Nothing changes for tenants or bills.</span>
         <button className="btn" onClick={onClose}>Cancel</button>
-        <button className="btn primary" disabled={!ready || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : 'Save design'}</button>
+        <button className="btn primary" data-tour="save" disabled={!ready || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : 'Save design'}</button>
       </>
     }>
       <div className="designer">
-        <div className="designer-preview">
+        <div className="designer-preview" data-tour="preview">
           {gl && !failed ? <Building3D key={draft.template} units={units} design={draft} selectedId={null} onSelect={tapUnit} marked={marked.size ? marked : undefined} wingTags={picked} onFail={(w) => setFailed(w ?? 'unknown error')} compact /> : <div className="card muted">3D preview couldn't start{failed ? ` (${failed})` : ''}. You can still choose a style and save it.</div>}
         </div>
         <div className="designer-controls">
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button type="button" className="btn ghost sm" onClick={() => setTour(true)}>▶ Tutorial</button></div>
           <h4>1 · Choose a style</h4>
-          <div className="presets-grid">
+          <div className="presets-grid" data-tour="styles">
             {PRESETS.map((p) => (
               <button key={p.id} type="button" className={'preset' + (draft.preset === p.id ? ' on' : '')} onClick={() => pick(p.id)}>
                 <Schematic id={p.id} /><b>{p.name}</b><small>{p.blurb}</small>
@@ -329,7 +332,7 @@ export function Designer({ initial, onClose }: { initial: Design; onClose: () =>
           {draft.template === 'wings' && (
             <>
               <h4>2 · Shape the plot</h4>
-              <div className="compass" role="group" aria-label="Sides with buildings">
+              <div className="compass" role="group" aria-label="Sides with buildings" data-tour="plot">
                 {SIDES.map((s) => (
                   <button key={s} type="button" className={`side-${s}` + (draft.sides[s] ? ' on' : '')} aria-pressed={draft.sides[s]} onClick={() => { set({ sides: { ...draft.sides, [s]: !draft.sides[s] } }); if (draft.sides[s]) setPicked(picked.filter((x) => x !== s)) }}>{SIDE_NAME[s]}</button>
                 ))}
@@ -350,7 +353,7 @@ export function Designer({ initial, onClose }: { initial: Design; onClose: () =>
               <h4>{draft.template === 'wings' ? '3 · Look & finish' : '2 · Look & finish'}</h4>
               {draft.template === 'wings' && (
                 <>
-                  <div className="swatches">
+                  <div className="swatches" data-tour="finish">
                     {PALETTES.map(([id, name, c]) => <button key={id} type="button" className={draft.palette === id ? 'on' : ''} onClick={() => set({ palette: id })}><i style={{ background: c }} />{name}</button>)}
                   </div>
                   <label className="check"><input type="checkbox" checked={draft.balconies} onChange={(e) => set({ balconies: e.target.checked })} /> Balconies <span className="muted small">(each unit can override this under Edit unit)</span></label>
@@ -365,12 +368,15 @@ export function Designer({ initial, onClose }: { initial: Design; onClose: () =>
             </>
           )}
 
-          <h4>Add apartments & shops</h4>
-          <AddUnits draft={draft} picked={picked} onToggleSide={toggleSide} marked={marked} setMarked={setMarked} />
+          <div data-tour="add">
+            <h4>Add apartments & shops</h4>
+            <AddUnits draft={draft} picked={picked} onToggleSide={toggleSide} marked={marked} setMarked={setMarked} />
+          </div>
         </div>
       </div>
       <ErrorBox error={save.error} />
     </Modal>
+    {tour && <Tutorial steps={DESIGN_STEPS} onClose={() => setTour(false)} />}
     {spot && <AddAtSpotModal spot={spot} onClose={() => setSpot(null)} onAdded={() => {}} />}
     </>
   )
