@@ -246,7 +246,7 @@ export function Landing({ onDone }: { onDone: () => void }) {
 
       {!IN_APP && <GetTheApp />}
 
-      <footer className="l-foot"><span className="foot-brand"><img src={LOGO} alt="" width="22" height="22" /> © {new Date().getFullYear()} Oduma Corp · RentRoll</span><span>Demo data is made up. SMS, email and M-Pesa are simulated in the online preview.<> <a href={adminUrl}>Admin</a></></span></footer>
+      <footer className="l-foot"><span className="foot-brand"><img src={LOGO} alt="" width="22" height="22" /> © {new Date().getFullYear()} Oduma Corp · RentRoll</span><span>Demo data is made up. SMS, email and M-Pesa are simulated in the online preview.</span></footer>
       <nav className="l-bottom" aria-label="Sections">
         {([['top', '🏠', 'Home'], ['features', '✨', 'Features'], ['pricing', '💳', 'Pricing'], ['get-app', '📱', 'Get app']] as const).map(([id, ic, l]) => <button type="button" key={id} className={here === id ? 'on' : ''} onClick={() => jump(id)}><span aria-hidden>{ic}</span>{l}</button>)}
         <button type="button" onClick={() => open('login')}><span aria-hidden>🔑</span>Sign in</button>
