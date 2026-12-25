@@ -810,3 +810,35 @@ body, #root, .app { max-width: 100%; overflow-x: clip; }
 .photo-slim { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 40px; padding: 8px 12px; border: 1.5px dashed #cbd5e1; border-radius: 12px; background: #fff; color: var(--accent); font-weight: 700; font-size: 14px; cursor: pointer; transition: background .2s, border-color .2s; }
 .photo-slim:hover { background: #f0fdfa; border-color: var(--accent); } .photo-slim small { color: var(--muted); font-weight: 500; }
 .gallery .cover { aspect-ratio: 16 / 9; max-height: 190px; }
+
+/* ===== landing, phones: features as a tap-to-open list, how-it-works as a vertical timeline ===== */
+.l-head { all: unset; box-sizing: border-box; display: block; width: 100%; cursor: default; }
+.l-head .l-chev { display: none; }
+.l-more { display: block; } .l-more-in { display: block; }
+@media (max-width: 700px) {
+  .l-grid { display: flex; flex-direction: column; overflow: visible; gap: 8px; margin-inline: 0; padding: 0; scroll-snap-type: none; max-width: 560px; margin: 0 auto; }
+  .l-grid > * { flex: none; }
+  .l-card { padding: 0; border-radius: 16px; transition: border-color .25s, background .25s; }
+  .l-card.open { border-color: rgba(45,212,191,.5); }
+  .l-head { display: flex; align-items: center; gap: 12px; padding: 12px 14px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .l-head:focus-visible { outline: 2px solid #2dd4bf; outline-offset: -2px; border-radius: 16px; }
+  .l-head .l-ico { flex: none; width: 36px; height: 36px; font-size: 19px; border-radius: 11px; }
+  .l-head h3 { flex: 1; margin: 0; font-size: 15px; text-align: left; line-height: 1.25; }
+  .l-head .l-chev { display: block; width: 8px; height: 8px; flex: none; border-right: 2px solid #94a3b8; border-bottom: 2px solid #94a3b8; transform: rotate(45deg) translate(-2px, -2px); transition: transform .3s cubic-bezier(.2,.8,.2,1), border-color .2s; margin-right: 4px; }
+  .l-card.open .l-chev { transform: rotate(-135deg) translate(-2px, -2px); border-color: #2dd4bf; }
+  .l-more { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .35s cubic-bezier(.2,.8,.2,1); }
+  .l-more-in { overflow: hidden; min-height: 0; opacity: 0; transform: translateY(-4px); transition: opacity .25s, transform .35s cubic-bezier(.2,.8,.2,1); padding: 0 14px 0 62px; }
+  .l-card.open .l-more { grid-template-rows: 1fr; }
+  .l-card.open .l-more-in { opacity: 1; transform: none; padding-bottom: 14px; }
+  .l-more-in p { margin: 0; font-size: 13.5px; line-height: 1.5; text-align: left; }
+
+  /* how it works: numbered steps joined by a line */
+  .steps { display: block; overflow: visible; margin: 0 auto 6px; padding: 0 0 0 4px; max-width: 560px; scroll-snap-type: none; position: relative; }
+  .steps > li { flex: none; position: relative; background: none; border: 0; border-radius: 0; padding: 0 0 18px 46px; min-height: 40px; text-align: left; }
+  .steps > li::before { content: ""; position: absolute; left: 16px; top: 34px; bottom: 2px; width: 2px; background: linear-gradient(#2dd4bf88, #3b82f622); border-radius: 2px; }
+  .steps > li:last-child { padding-bottom: 4px; } .steps > li:last-child::before { display: none; }
+  .steps > li b { position: absolute; left: 0; top: 0; width: 32px; height: 32px; font-size: 14px; margin: 0; }
+  .steps > li h3 { margin: 5px 0 3px; font-size: 15px; }
+  .steps > li p { margin: 0; font-size: 13.5px; line-height: 1.5; }
+  @media (prefers-reduced-motion: reduce) { .l-more, .l-more-in, .l-chev { transition: none; } }
+}

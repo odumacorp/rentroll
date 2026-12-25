@@ -100,6 +100,7 @@ const FEATURES: [string, string, string][] = [
 export function Landing({ onDone }: { onDone: () => void }) {
   const [view, setView] = useState<View>('landing')
   const [menu, setMenu] = useState(false)
+  const [feat, setFeat] = useState(0) // phones: one feature open at a time
   const [here, setHere] = useState('top')
   const [f, setF] = useState({ name: '', email: '', password: '', property: '', location: '', business: '', phone: '', county: '', units: '' })
   const [terms, setTerms] = useState(false)
@@ -215,7 +216,17 @@ export function Landing({ onDone }: { onDone: () => void }) {
 
       <section id="features" className="l-section">
         <span className="eyebrow">Features</span><h2>Everything a rental building needs</h2>
-        <div className="l-grid">{FEATURES.map(([i, t, d]) => <div key={t} className="l-card"><span className="l-ico">{i}</span><h3>{t}</h3><p>{d}</p></div>)}</div>
+        <div className="l-grid">{FEATURES.map(([i, t, d], n) => {
+          const open = feat === n
+          return (
+            <div key={t} className={'l-card' + (open ? ' open' : '')}>
+              <button type="button" className="l-head" aria-expanded={open} aria-controls={`feat-${n}`} onClick={() => setFeat(open ? -1 : n)}>
+                <span className="l-ico">{i}</span><h3>{t}</h3><i className="l-chev" aria-hidden />
+              </button>
+              <div className="l-more" id={`feat-${n}`}><div className="l-more-in"><p>{d}</p></div></div>
+            </div>
+          )
+        })}</div>
       </section>
 
       <section id="how" className="l-section alt">
