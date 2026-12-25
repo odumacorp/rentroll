@@ -477,8 +477,10 @@ function OrgLogs({ id }: { id: string }) {
 function OrgSupport({ id, name }: { id: string; name: string }) {
   const qc = useQueryClient(), toast = useToast()
   const q = useQuery({ queryKey: ['a-org-ov', id], queryFn: () => api<Overview>(`/admin/orgs/${id}/overview`), refetchInterval: (query) => (query.state.data && !query.state.data.support_access.active ? 8000 : false) })
-  const [reason, setReason] = useState('')
-  const ask = useMutation({ mutationFn: () => api(`/admin/orgs/${id}/request-access`, { body: { reason } }), onSuccess: () => { setReason(''); toast('Request sent. They will see it at the top of their app.'); qc.invalidateQueries({ queryKey: ['a-org-logs', id] }); qc.invalidateQueries({ queryKey: ['a-org-ov', id] }) } })
+  const REASONS = ['Help setting up your property and units', 'Help adding tenants', 'Fix a billing or payment problem', 'Check an issue you reported']
+  const [pick, setPick] = useState(REASONS[0]), [more, setMore] = useState('')
+  const reason = pick === 'other' ? more : more.trim() ? `${pick}: ${more.trim()}` : pick
+  const ask = useMutation({ mutationFn: () => api(`/admin/orgs/${id}/request-access`, { body: { reason } }), onSuccess: () => { setMore(''); toast('Request sent. They will see it at the top of their app.'); qc.invalidateQueries({ queryKey: ['a-org-logs', id] }); qc.invalidateQueries({ queryKey: ['a-org-ov', id] }) } })
   const open = useMutation({
     mutationFn: () => api<{ token: string }>(`/admin/orgs/${id}/support-session`, { body: {} }),
     onSuccess: (r) => { window.open(`${BASE}#support=${r.token}`, '_blank', 'noopener'); toast('Opened in a new tab') },
@@ -499,8 +501,11 @@ function OrgSupport({ id, name }: { id: string; name: string }) {
               {q.data.support_request
                 ? <p className="card tight small">⏳ Waiting for the landlord to approve: “{q.data.support_request.reason}” (asked {when(q.data.support_request.created_at)}). This page updates by itself.</p>
                 : null}
-              <Field label={q.data.support_request ? 'Send a new request' : 'Ask them for access'} hint="They see this reason at the top of their app, and by email once email is connected."><input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Help setting up your floors" /></Field>
-              <button className="btn" disabled={reason.trim().length < 5 || ask.isPending} onClick={() => ask.mutate()}>Request access</button>
+              <Field label={q.data.support_request ? 'Send a new request' : 'Why do you need access?'} hint="They see this at the top of their app and decide whether to allow it.">
+                <select value={pick} onChange={(e) => setPick(e.target.value)}>{REASONS.map((r) => <option key={r} value={r}>{r}</option>)}<option value="other">Something else (write it below)</option></select>
+              </Field>
+              <Field label={pick === 'other' ? 'Your reason' : 'Add a detail (optional)'}><input value={more} onChange={(e) => setMore(e.target.value)} placeholder="e.g. floor 2 numbering" /></Field>
+              <button className="btn primary" disabled={reason.trim().length < 5 || ask.isPending} onClick={() => ask.mutate()}>{ask.isPending ? 'Sending…' : 'Request access'}</button>
             </>
           )}
         </>
