@@ -99,7 +99,7 @@ export function PricingTable({ units, current, compact, onChoose }: { units?: nu
             : <p>For {calc} units we will quote you an Enterprise price.</p>)}
         </div>
       )}
-      <p className="price-note">Prices are in Kenya shillings{prices_include_vat ? ' and include VAT' : ', VAT not included'}. This is an estimate: the final plan and price are confirmed when your application is approved, and you pay by M-Pesa. {LIVE ? '' : 'Sample prices shown in the demo.'}</p>
+      <p className="price-note">Prices are in Kenya shillings{prices_include_vat ? ' and include VAT' : ', VAT not included'}.<span className="pn-more"> This is an estimate: the final plan and price are confirmed when your application is approved, and you pay by M-Pesa. {LIVE ? '' : 'Sample prices shown in the demo.'}</span></p>
     </div>
   )
 }
