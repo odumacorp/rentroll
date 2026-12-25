@@ -256,7 +256,8 @@ export function Building3D({ units, design, selectedId, onSelect, onFail, compac
   useEffect(() => { if (selectedId !== null) setAuto(false) }, [selectedId])
   const ext = useMemo(() => extentFor(units, design), [units, design])
   const target = useMemo<[number, number, number]>(() => [0, ext.height * 0.38, 0], [ext.height])
-  const R = Math.max(ext.radius * 2.5, ext.height * 2.1, 14)
+  const narrow = typeof window !== 'undefined' && window.innerWidth < 700 // portrait phones see less sideways: stand further back
+  const R = Math.max(ext.radius * 2.5, ext.height * 2.1, 14) * (narrow ? 1.3 : 1)
   const select = (id: number) => { setAuto(false); onSelect(id) }
   const go = (action: Action) => { setAuto(false); setCmd({ ...action, n: Math.random() }) }
   const [morePad, setMorePad] = useState(false)

@@ -726,3 +726,11 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
   .l-hero .btn, .l-hero .hero-cta a, .l-hero .hero-cta button { width: 100%; box-sizing: border-box; }
   .hero-art { max-width: 100%; overflow: hidden; }
 }
+
+/* phones: tab bar labels must never be clipped */
+@media (max-width: 767px) {
+  .tabs { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+  .tabs button { line-height: 1.2; min-height: 50px; justify-content: center; overflow: visible; }
+  .main { padding-bottom: 96px; }
+  .canvas-wrap { height: min(56vh, 520px); }
+}
