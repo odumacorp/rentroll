@@ -1,6 +1,6 @@
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { Html, OrbitControls } from '@react-three/drei'
+import { Html, OrbitControls, RoundedBox } from '@react-three/drei'
 import * as THREE from 'three'
 import type { Side, UnitSummaryRow } from '../types'
 import { type Design, PRESETS, SIDES, SIDE_NAME } from '../design'
@@ -37,14 +37,14 @@ function UnitBlock({ u, pos, h, selected, onSelect }: { u: UnitSummaryRow; pos: 
           <meshBasicMaterial color="#0ea5e9" side={THREE.BackSide} />
         </mesh>
       )}
-      <mesh
+      <RoundedBox
+        args={[W, h, D]} radius={Math.min(0.09, h / 3)} smoothness={3}
         onClick={(e) => { e.stopPropagation(); onSelect(u.id) }}
         onPointerOver={(e) => { e.stopPropagation(); setHover(true); document.body.style.cursor = 'pointer' }}
         onPointerOut={() => { setHover(false); document.body.style.cursor = '' }}
       >
-        <boxGeometry args={[W, h, D]} />
-        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={hover ? 0.45 : selected ? 0.25 : 0.05} roughness={0.55} />
-      </mesh>
+        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={hover ? 0.45 : selected ? 0.25 : 0.05} roughness={0.5} />
+      </RoundedBox>
       {h === H && <TypeTag type={u.type} right={W / 2 - 0.07} top={h / 2 - 0.07} z={D / 2 + 0.02} maxWidth={W * 0.6} />}
       <TypeTag type={u.type} right={W / 2 - 0.08} top={h / 2 + 0.02} z={D / 2 - 0.08} maxWidth={W * 0.7} flat />
       {h === H && (
@@ -65,35 +65,49 @@ function stackLayout(units: UnitSummaryRow[]) {
   const m = new Map<number, UnitSummaryRow[]>()
   units.forEach((u) => m.set(u.floor, [...(m.get(u.floor) ?? []), u]))
   const floors = [...m.entries()].sort((a, b) => a[0] - b[0]).map(([f, us]) => ({ floor: f, units: us.sort((a, b) => a.position - b.position) }))
-  const rowWidth = (row: UnitSummaryRow[]) => row.reduce((n, u) => n + blockWidth(u) + GAP, 0)
-  const widest = Math.max(2.2, ...floors.flatMap((f) => { const { cols, rows } = gridFor(f.units.length); return Array.from({ length: rows }, (_, r) => rowWidth(f.units.slice(r * cols, (r + 1) * cols))) }))
+  // shared columns: column j is as wide as the widest unit that sits in column j on any floor, so every floor lines up
+  const colCount = Math.max(1, ...floors.map((f) => gridFor(f.units.length).cols))
+  const cols: number[] = Array.from({ length: colCount }, () => 0)
+  floors.forEach((f) => { const { cols: c } = gridFor(f.units.length); f.units.forEach((u, i) => { cols[i % c] = Math.max(cols[i % c], blockWidth(u)) }) })
+  const colW = cols.map((x) => Math.max(x, 1.6) + GAP)
+  const total = colW.reduce((n, x) => n + x, 0)
   const maxRows = Math.max(1, ...floors.map((f) => gridFor(f.units.length).rows))
-  return { floors, bw: widest + 0.3, bd: maxRows * (D + GAP) + 0.3 }
+  return { floors, colW, total, bw: total + 0.4, bd: maxRows * (D + GAP) + 0.4 }
 }
 
 function StackScene({ units, selectedId, onSelect, walls, maxFloor, marked }: { units: UnitSummaryRow[]; selectedId: number | null; onSelect: (id: number) => void; walls: WallMode; maxFloor: number; marked?: ReadonlySet<number> }) {
   const h = walls === 'full' ? H : walls === 'low' ? 0.4 : 0.1
-  const { floors, bw, bd } = useMemo(() => stackLayout(units), [units])
+  const { floors, colW, total, bw, bd } = useMemo(() => stackLayout(units), [units])
+  const shown = floors.filter((f) => f.floor <= maxFloor)
+  const roofY = Math.max(0, shown.length - 1) * FLOOR_H + H + 0.04 // underside of the roof slab, just above the top floor's blocks
+  const top = roofY + SLAB
+  const colX = (j: number) => -total / 2 + colW.slice(0, j).reduce((n, x) => n + x, 0) + colW[j] / 2
   return (
     <group>
-      {floors.filter((f) => f.floor <= maxFloor).map((f, fi) => {
+      {/* plinth the building stands on */}
+      <mesh position={[0, -SLAB - 0.06, 0]}><boxGeometry args={[bw + 0.7, 0.12, bd + 0.7]} /><meshStandardMaterial color="#94a3b8" roughness={0.9} /></mesh>
+      {/* corner pillars so the floors read as one building */}
+      {[-1, 1].flatMap((sx) => [-1, 1].map((sz) => (
+        <mesh key={`${sx}${sz}`} position={[sx * (bw / 2 - 0.07), (top - SLAB) / 2, sz * (bd / 2 - 0.07)]}><boxGeometry args={[0.14, top + SLAB, 0.14]} /><meshStandardMaterial color="#cbd5e1" roughness={0.8} /></mesh>
+      )))}
+      {shown.map((f, fi) => {
         const { cols, rows } = gridFor(f.units.length)
         return (
           <group key={f.floor} position={[0, fi * FLOOR_H, 0]}>
-            <mesh position={[0, -SLAB / 2, 0]}><boxGeometry args={[bw, SLAB, bd]} /><meshStandardMaterial color="#475569" /></mesh>
+            <mesh position={[0, -SLAB / 2, 0]}><boxGeometry args={[bw, SLAB, bd]} /><meshStandardMaterial color="#e2e8f0" roughness={0.85} /></mesh>
+            <mesh position={[0, -SLAB / 2, bd / 2 + 0.005]}><boxGeometry args={[bw, SLAB * 0.55, 0.03]} /><meshStandardMaterial color="#64748b" /></mesh>
             {f.units.map((u, i) => {
               const r = Math.floor(i / cols)
-              const row = f.units.slice(r * cols, (r + 1) * cols)
-              const before = row.slice(0, i % cols).reduce((n, x) => n + blockWidth(x) + GAP, 0)
-              const total = row.reduce((n, x) => n + blockWidth(x) + GAP, 0)
-              const x = -total / 2 + before + (blockWidth(u) + GAP) / 2
-              if (u.blank) return <AddSpot key={u.id} position={[x, H / 2, (r - (rows - 1) / 2) * (D + GAP)]} size={[blockWidth(u), H, D]} onAdd={() => onSelect(u.id)} />
-              return <UnitBlock key={u.id} u={u} h={h} pos={[x, h / 2, (r - (rows - 1) / 2) * (D + GAP)]} selected={u.id === selectedId || !!marked?.has(u.id)} onSelect={onSelect} />
+              const x = colX(i % cols)
+              const z = (r - (rows - 1) / 2) * (D + GAP)
+              if (u.blank) return <AddSpot key={u.id} position={[x, H / 2, z]} size={[blockWidth(u), H, D]} onAdd={() => onSelect(u.id)} />
+              return <UnitBlock key={u.id} u={u} h={h} pos={[x, h / 2, z]} selected={u.id === selectedId || !!marked?.has(u.id)} onSelect={onSelect} />
             })}
             <Html position={[-bw / 2 - 0.3, 0.4, bd / 2]} zIndexRange={[5, 0]} style={{ pointerEvents: 'none' }}><div className="floor-tag">{floorName(f.floor)}</div></Html>
           </group>
         )
       })}
+      {walls === 'full' && maxFloor >= (floors.at(-1)?.floor ?? 0) && <mesh position={[0, roofY + SLAB / 2, 0]}><boxGeometry args={[bw + 0.2, SLAB, bd + 0.2]} /><meshStandardMaterial color="#cbd5e1" roughness={0.85} /></mesh>}
     </group>
   )
 }
@@ -102,7 +116,7 @@ function extentFor(units: UnitSummaryRow[], design: Design) {
   if (design.template === 'wings') return wingsExtent(units, design)
   if (design.template === 'blueprint') return blueprintExtent(design, units)
   const { floors, bw, bd } = stackLayout(units)
-  return { radius: Math.hypot(bw, bd) / 2 + 1, height: floors.length * FLOOR_H + 0.5 }
+  return { radius: Math.hypot(bw, bd) / 2 + 1, height: floors.length * FLOOR_H + 0.9 }
 }
 
 type Nudge = 'turnL' | 'turnR' | 'tiltUp' | 'tiltDown' | 'in' | 'out' | 'panL' | 'panR' | 'panUp' | 'panDown' | 'fit'
