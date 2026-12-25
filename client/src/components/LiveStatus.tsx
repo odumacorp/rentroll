@@ -58,7 +58,7 @@ export function BlockedScreen({ me }: { me: LiveMe }) {
 }
 
 /** A thin strip above the app that explains what the account can and cannot do right now. */
-export function StatusBanner({ me }: { me: LiveMe }) {
+export function StatusBanner({ me, onTour }: { me: LiveMe; onTour?: () => void }) {
   const o = me.org; if (!o) return null
   const days = o.trial_ends_at ? Math.max(0, Math.ceil((Date.parse(o.trial_ends_at) - Date.now()) / 864e5)) : null
   const text = o.status === 'awaiting_payment' ? 'Approved. Open Plans to see your invoice and pay by M-Pesa. You can set up your property now; messaging tenants and collecting payments unlock once your payment is confirmed.'
@@ -68,7 +68,12 @@ export function StatusBanner({ me }: { me: LiveMe }) {
     : null
   if (!text) return null
   const warn = o.status === 'read_only' || o.status === 'past_due'
-  return <div role="status" style={{ background: warn ? '#fef2f2' : '#eff6ff', color: warn ? '#991b1b' : '#1e3a8a', padding: '8px 16px', fontSize: 14, textAlign: 'center' }}>{text}</div>
+  return (
+    <div role="status" style={{ background: warn ? '#fef2f2' : '#eff6ff', color: warn ? '#991b1b' : '#1e3a8a', padding: '6px 16px', fontSize: 14, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, flexWrap: 'wrap', position: 'relative' }}>
+      <span style={{ flex: onTour ? '1 1 auto' : undefined, textAlign: 'center' }}>{text}</span>
+      {onTour && <button type="button" className="btn sm tour-btn" onClick={onTour}>▶ Start tutorial</button>}
+    </div>
+  )
 }
 
 /** When RentRoll staff ask to open the workspace, the owner is asked here, right inside the app. Nothing opens without a yes. */

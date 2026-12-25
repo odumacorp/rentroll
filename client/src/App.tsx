@@ -13,6 +13,7 @@ import { TenantsPage } from './components/Tenants'
 import { UnitPanel } from './components/UnitPanel'
 import { BlockedScreen, StatusBanner, SupportRequestBanner, VerifyScreen, type LiveMe } from './components/LiveStatus'
 import { ApplyScreen } from './components/Apply'
+import { Tutorial } from './components/Tutorial'
 import { LIVE } from './live'
 
 type Tab = 'home' | 'bills' | 'tenants' | 'properties' | 'plans' | 'settings'
@@ -24,6 +25,7 @@ export default function App() {
   const [authed, setAuthed] = useState(!!getToken())
   const [tab, setTab] = useState<Tab>('home')
   const [unitId, setUnitId] = useState<number | null>(null)
+  const [tour, setTour] = useState(false)
   const [bid, setBid] = useState<string | null>(getBuildingId())
   const [more, setMore] = useState(false)
 
@@ -79,7 +81,7 @@ export default function App() {
     <div className={'app' + (unitId ? ' with-panel' : '')}>
       {inSupportMode() && <div role="status" style={{ background: '#7c2d12', color: '#fff', padding: '8px 16px', fontSize: 14, textAlign: 'center' }}>Support mode: you are working inside {(me.data as LiveMe).org?.name} with their permission. Every change is logged. <button className="btn sm" style={{ marginLeft: 8 }} onClick={exitSupportMode}>Exit support mode</button></div>}
       {LIVE && !inSupportMode() && <SupportRequestBanner me={me.data as LiveMe} />}
-      {LIVE && <StatusBanner me={me.data as LiveMe} />}
+      {LIVE && <StatusBanner me={me.data as LiveMe} onTour={() => { setUnitId(null); setTour(true) }} />}
       <header className="topbar">
         <div className="brand"><button className="logo-btn" aria-label="Go to the building view" onClick={() => { setTab('home'); setUnitId(null); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>{(() => { const cur = props.data?.buildings.find((p) => String(p.id) === String(bid ?? props.data?.current)); return cur ? <BuildingIcon name={cur.name} icon={cur.icon} color={cur.icon_color} size={36} /> : <span className="logo">▦</span> })()}</button>
           <div className="switcher">
@@ -107,11 +109,13 @@ export default function App() {
           <div className="sheet" role="dialog" aria-label="More">
             <b>Menu</b>
             {TABS.filter(([t]) => SECONDARY.includes(t)).map(([t, label, icon]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => { setMore(false); goTab(t) }}><span aria-hidden>{icon}</span>{label}</button>)}
+            <button onClick={() => { setMore(false); setUnitId(null); setTour(true) }}><span aria-hidden>▶</span>Take the tutorial</button>
             <button onClick={() => { setMore(false); signOut() }}><span aria-hidden>↩</span>Sign out</button>
             <button className="ghost" onClick={() => setMore(false)}>Close</button>
           </div>
         </div>
       )}
+      {tour && <Tutorial go={(t) => { setUnitId(null); setTab(t) }} onClose={() => setTour(false)} />}
       {unitId !== null && (
         <>
           <div className="scrim" onClick={() => setUnitId(null)} />
