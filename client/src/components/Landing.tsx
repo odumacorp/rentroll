@@ -9,6 +9,7 @@ import { action, pageview } from '../track'
 import { BASE, LOGO, adminUrl, hasAdminSession } from '../route'
 import { DEMO_SITE, LIVE, LIVE_APP, ON_DEMO_SITE } from '../live'
 import { PricingTable } from './Pricing'
+import { Icon } from './Icon'
 import { AltMethods, CodePanel, passkeySignIn } from './SignInMethods'
 
 type View = 'landing' | 'login' | 'signup'
@@ -259,8 +260,8 @@ export function Landing({ onDone }: { onDone: () => void }) {
 
       <footer className="l-foot"><span className="foot-brand"><img src={LOGO} alt="" width="22" height="22" /> © {new Date().getFullYear()} Oduma Corp · RentRoll</span><span className="foot-demo">Demo data is made up. SMS, email and M-Pesa are simulated in the online preview.</span></footer>
       <nav className="l-bottom" aria-label="Sections">
-        {([['top', '🏠', 'Home'], ['features', '✨', 'Features'], ['pricing', '💳', 'Pricing'], ['get-app', '📱', 'Get app']] as const).map(([id, ic, l]) => <button type="button" key={id} className={here === id ? 'on' : ''} onClick={() => jump(id)}><span aria-hidden>{ic}</span>{l}</button>)}
-        <button type="button" onClick={() => open('login')}><span aria-hidden>🔑</span>Sign in</button>
+        {([['top', 'home', 'Home'], ['features', 'sparkles', 'Features'], ['pricing', 'card', 'Pricing'], ['get-app', 'phone', 'Get app']] as const).map(([id, ic, l]) => <button type="button" key={id} className={here === id ? 'on' : ''} onClick={() => jump(id)}><Icon name={ic} />{l}</button>)}
+        <button type="button" onClick={() => open('login')}><Icon name="signin" />Sign in</button>
       </nav>
       {form}
     </div>

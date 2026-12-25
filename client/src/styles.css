@@ -868,3 +868,15 @@ body, #root, .app { max-width: 100%; overflow-x: clip; }
   #get-app h2 { margin-bottom: 14px; }
   .l-foot { padding: 14px 16px 18px; }
 }
+
+/* line icons in the tab bars and menus */
+.ico { display: block; flex: none; }
+.tabs button .ico { width: 20px; height: 20px; } .l-bottom button .ico { width: 21px; height: 21px; }
+.sheet button .ico { width: 20px; height: 20px; color: var(--accent); }
+@media (max-width: 767px) { .tabs button .ico { width: 22px; height: 22px; } .tabs button.on .ico { color: #5eead4; } }
+
+/* phones: the hero keeps only what matters (headline, one line, two buttons, the picture) */
+@media (max-width: 700px) {
+  .l-hero .hero-apps, .l-hero .trust, .l-hero .legend { display: none; }
+  .l-hero .cta { margin-bottom: 4px; }
+}

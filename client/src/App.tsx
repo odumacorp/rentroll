@@ -13,12 +13,13 @@ import { TenantsPage } from './components/Tenants'
 import { UnitPanel } from './components/UnitPanel'
 import { BlockedScreen, StatusBanner, SupportRequestBanner, VerifyScreen, type LiveMe } from './components/LiveStatus'
 import { ApplyScreen } from './components/Apply'
+import { Icon, type IconName } from './components/Icon'
 import { Tutorial } from './components/Tutorial'
 import { LIVE } from './live'
 
 type Tab = 'home' | 'bills' | 'tenants' | 'properties' | 'plans' | 'settings'
 const SECONDARY: Tab[] = ['plans', 'settings'] // on phones these live under "More"
-const TABS: [Tab, string, string][] = [['home', 'Building', '▦'], ['bills', 'Bills', '🧾'], ['tenants', 'Tenants', '👥'], ['properties', 'Properties', '🏢'], ['plans', 'Plans', '💳'], ['settings', 'Settings', '⚙']]
+const TABS: [Tab, string, IconName][] = [['home', 'Building', 'grid'], ['bills', 'Bills', 'receipt'], ['tenants', 'Tenants', 'users'], ['properties', 'Properties', 'building'], ['plans', 'Plans', 'card'], ['settings', 'Settings', 'sliders']]
 
 export default function App() {
   const qc = useQueryClient()
@@ -92,8 +93,8 @@ export default function App() {
           </div>
         </div>
         <nav className="tabs" aria-label="Main">
-          {TABS.map(([t, label, icon]) => <button key={t} className={(tab === t ? 'on' : '') + (SECONDARY.includes(t) ? ' secondary' : '')} onClick={() => goTab(t)}><span aria-hidden>{icon}</span>{label}</button>)}
-          <button className={'more-btn' + (SECONDARY.includes(tab) ? ' on' : '')} aria-haspopup="dialog" aria-expanded={more} onClick={() => setMore(true)}><span aria-hidden>☰</span>More</button>
+          {TABS.map(([t, label, icon]) => <button key={t} className={(tab === t ? 'on' : '') + (SECONDARY.includes(t) ? ' secondary' : '')} onClick={() => goTab(t)}><Icon name={icon} />{label}</button>)}
+          <button className={'more-btn' + (SECONDARY.includes(tab) ? ' on' : '')} aria-haspopup="dialog" aria-expanded={more} onClick={() => setMore(true)}><Icon name="more" />More</button>
         </nav>
       </header>
       <main className="main" key={bid ?? 'default'}>
@@ -108,9 +109,9 @@ export default function App() {
         <div className="sheet-scrim" onMouseDown={(e) => e.target === e.currentTarget && setMore(false)}>
           <div className="sheet" role="dialog" aria-label="More">
             <b>Menu</b>
-            {TABS.filter(([t]) => SECONDARY.includes(t)).map(([t, label, icon]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => { setMore(false); goTab(t) }}><span aria-hidden>{icon}</span>{label}</button>)}
-            <button onClick={() => { setMore(false); setUnitId(null); setTour(true) }}><span aria-hidden>▶</span>Take the tutorial</button>
-            <button onClick={() => { setMore(false); signOut() }}><span aria-hidden>↩</span>Sign out</button>
+            {TABS.filter(([t]) => SECONDARY.includes(t)).map(([t, label, icon]) => <button key={t} className={tab === t ? 'on' : ''} onClick={() => { setMore(false); goTab(t) }}><Icon name={icon} />{label}</button>)}
+            <button onClick={() => { setMore(false); setUnitId(null); setTour(true) }}><Icon name="play" />Take the tutorial</button>
+            <button onClick={() => { setMore(false); signOut() }}><Icon name="signout" />Sign out</button>
             <button className="ghost" onClick={() => setMore(false)}>Close</button>
           </div>
         </div>
