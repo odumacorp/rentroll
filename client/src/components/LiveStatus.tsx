@@ -85,16 +85,18 @@ export function SupportRequestBanner({ me }: { me: LiveMe }) {
   const r = q.data?.request
   if (!isOwner || !r) return null
   return (
-    <div role="alertdialog" aria-label="Support access request" style={{ background: '#fffbeb', borderBottom: '2px solid #f59e0b', color: '#78350f', padding: '12px 16px', fontSize: 15 }}>
-      <div style={{ maxWidth: 900, margin: '0 auto' }}>
-        <b>RentRoll support ({r.requested_by}) asks to open your workspace.</b> Reason: “{r.reason}”. They could then see your properties and tenants and make changes with your name logged. You choose how long, and you can switch it off at any time.
-        <div className="row" style={{ marginTop: 8, flexWrap: 'wrap', gap: 8 }}>
-          <select value={hours} onChange={(e) => setHours(e.target.value)} aria-label="How long">{[['1', '1 hour'], ['4', '4 hours'], ['24', '24 hours'], ['72', '3 days']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-          <button className="btn primary" disabled={allow.isPending} onClick={() => allow.mutate()}>Allow access</button>
-          <button className="btn" disabled={decline.isPending} onClick={() => decline.mutate()}>Decline</button>
-        </div>
-        <ErrorBox error={allow.error ?? decline.error} />
+    <div className="support-ask" role="alertdialog" aria-label="Support access request">
+      <div className="sa-text">
+        <b>Support wants to open your workspace</b>
+        <span>“{r.reason}” · asked by {r.requested_by}</span>
+        <details><summary>What this means</summary>They could see your properties and tenants and make changes, all logged with their name. You choose how long and can switch it off any time in Plans.</details>
       </div>
+      <div className="sa-actions">
+        <select value={hours} onChange={(e) => setHours(e.target.value)} aria-label="How long">{[['1', '1 hour'], ['4', '4 hours'], ['24', '24 hours'], ['72', '3 days']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+        <button className="btn primary sm" disabled={allow.isPending} onClick={() => allow.mutate()}>Allow</button>
+        <button className="btn ghost sm" disabled={decline.isPending} onClick={() => decline.mutate()}>Decline</button>
+      </div>
+      <ErrorBox error={allow.error ?? decline.error} />
     </div>
   )
 }

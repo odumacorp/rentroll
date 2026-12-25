@@ -604,3 +604,14 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .combo-list li { padding: 9px 10px; border-radius: 8px; cursor: pointer; font-size: 15px; text-align: left; }
 .combo-list li.on { background: #e6f2ef; }
 .chip.new { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; vertical-align: middle; }
+
+/* support access request: one quiet strip */
+.support-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 10px 20px; background: #fff; border-bottom: 1px solid var(--line); border-left: 3px solid #d97706; font-size: 14px; }
+.support-ask .sa-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 320px; text-align: left; }
+.support-ask .sa-text b { font-weight: 700; color: var(--ink, #0f172a); }
+.support-ask .sa-text > span { color: var(--muted); overflow-wrap: anywhere; }
+.support-ask details { color: var(--muted); font-size: 13px; }
+.support-ask summary { cursor: pointer; width: fit-content; text-decoration: underline; text-underline-offset: 2px; }
+.support-ask .sa-actions { display: flex; align-items: center; gap: 8px; }
+.support-ask .sa-actions select { width: auto; min-height: 34px; padding: 4px 28px 4px 10px; font-size: 14px; }
+.support-ask .btn.sm { min-height: 34px; padding: 4px 14px; }
