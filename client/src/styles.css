@@ -792,3 +792,8 @@ body, #root, .app { max-width: 100%; overflow-x: clip; }
   @media (prefers-reduced-motion: reduce) { .price-more, .price-more-in, .ph-chev, .price-card { transition: none; } }
 }
 @media (min-width: 701px) { .price-head { pointer-events: none; } }
+
+/* a form that happens to use four columns: two by two on phones (the .grid4 swipe strip is for KPI tiles only) */
+@media (max-width: 700px) {
+  .grid4.form-grid { display: grid !important; overflow: visible; grid-template-columns: 1fr 1fr; gap: 0 10px; margin: 0; padding: 0; }
+}

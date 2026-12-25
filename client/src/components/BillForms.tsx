@@ -145,7 +145,7 @@ export function GenerateBillsModal({ onClose }: { onClose: () => void }) {
         </button>
       </>
     }>
-      <div className="grid4">
+      <div className="grid4 form-grid">
         <Field label="Month"><input type="month" value={period} onChange={(e) => e.target.value && setPeriod(e.target.value)} /></Field>
         <Field label="Issue date"><input type="date" value={issue} onChange={(e) => setIssue(e.target.value)} /></Field>
         <Field label="Due date"><input type="date" value={due} onChange={(e) => setDue(e.target.value)} /></Field>
